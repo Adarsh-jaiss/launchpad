@@ -1,0 +1,87 @@
+import assert from "node:assert/strict";
+import {test} from "node:test";
+import {proxy,selectService} from "./proxy.mjs";
+import {config,entry,validate} from "./deploy.mjs";
+
+const services=[{directory:".",prefix:"/",health:"/readyz",port:8080},{directory:".",prefix:"/api",health:"/health",port:3000}];
+const project={name:"lp-"+(process.env.GITHUB_REPOSITORY_ID||"42")+"-demo",account:"a".repeat(32),subdomain:"staging",cache:true,storage:true,services};
+const ctx={waitUntil(p){this.pending=p;}};
+const request=(path,opts)=>new Request("https://test.workers.dev"+path,opts);
+function fixture(fetch){
+    const env={ROUTING:{services,release:"build1"},VERSION:{id:"verified"}};
+    services.forEach((_,index)=>env["SERVICE_"+index]={getByName(id){
+        assert.equal(id,"build1");return {fetch:req=>fetch(req,index)};
+    }});
+    return env;
+}
+
+test("generate separate Durable Object bindings, KV and R2",()=>{
+    const result=config(project,"release",process.cwd(),"cache-id","assets");
+    assert.equal(result.containers.length,2);
+    assert.equal(result.durable_objects.bindings[1].class_name,"Service1");
+    assert.equal(result.kv_namespaces[0].id,"cache-id");
+    assert.equal(result.r2_buckets[0].bucket_name,"assets");
+    assert.match(entry(2),/class Service1 extends Application/);
+    assert.equal(result.containers[0].scheduling_policy,"durable_object");
+    for(const change of [{directory:"../bad"},{port:-1},{health:"https://example.com"},{prefix:"/assets"}]){
+        assert.throws(()=>validate({...project,services:[services[0],{...services[1],...change}]}));
+    }
+});
+
+test("proxy preserves body, query and cookies, strips only a matched route segment",async()=>{
+    assert.equal(selectService(services,"/apiary"),0);
+    assert.equal(selectService([...services,{prefix:"/api/v2"}],"/api/v2/me"),2);
+    const env=fixture(async(req,i)=>{
+        assert.equal(i,1);
+        assert.equal(req.url,"https://test.workers.dev/session?next=%2F");
+        assert.equal(req.headers.get("x-forwarded-host"),"test.workers.dev");
+        assert.equal(req.headers.get("x-forwarded-prefix"),"/api");
+        assert.equal(req.headers.get("cookie"),"session=abc");
+        assert.equal(await req.text(),"payload");
+        return new Response("ok",{status:201,headers:{"set-cookie":"cart=1"}});
+    });
+    const res=await proxy(request("/api/session?next=%2F",{method:"POST",headers:{cookie:"session=abc","x-forwarded-host":"attacker"},body:"payload"}),env,ctx);
+    assert.equal(res.status,201);
+    assert.equal(res.headers.get("set-cookie"),"cart=1");
+});
+
+test("KV is release-scoped, public only, bounded and optional",async()=>{
+    const values=new Map();
+    let origin=0;
+    const env=fixture(req=>{
+        origin++;
+        const headers={"content-length":"3","cache-control":"public, max-age=120","content-type":"text/css"};
+        if(req.url.includes("private"))headers["cache-control"]="private";
+        if(req.url.includes("personal"))headers["set-cookie"]="sid=1";
+        return new Response("css",{headers});
+    });
+    env.CACHE={async getWithMetadata(key){return values.get(key);},async put(key,value,{metadata}){values.set(key,{value,metadata});}};
+    await proxy(request("/static/app.css"),env,ctx);await ctx.pending;
+    assert.ok(values.has("build1:/static/app.css"));
+    const hit=await proxy(request("/static/app.css"),env,ctx);
+    assert.equal(hit.headers.get("x-launchpad-cache"),"hit");
+    for (const headers of [{cookie:"a=b"},{authorization:"Bearer x"},{range:"bytes=0-1"}])await proxy(request("/static/app.css",{headers}),env,ctx);
+    for(const path of ["/api/log","/static/private.css","/static/personal.css","/static/app.css?v=1"]){
+        await proxy(request(path),env,ctx);await ctx.pending;
+    }
+    assert.equal(values.size,1);assert.equal(origin,8);
+});
+
+test("R2 assets are read only within the selected release",async()=>{
+    const env=fixture(()=>{throw Error("unexpected backend call")});
+    env.ASSETS={get:async key=>{assert.equal(key,"build1/styles/app.css");return{body:"abc",size:3,httpEtag:'"rev"'}}};
+    const res=await proxy(request("/assets/styles/app.css"),env,ctx);
+    assert.equal(await res.text(),"abc");
+    assert.equal((await proxy(request("/assets/private.env"),env,ctx)).status,404);
+    assert.equal((await proxy(request("/assets/a.js",{method:"DELETE"}),env,ctx)).status,405);
+});
+
+test("health attests all configured services and fails closed on partial failures",async()=>{
+    const env=fixture(async (req,i)=>{
+        assert.equal(new URL(req.url).pathname,services[i].health);
+        return new Response("",{status:i?502:200});
+    });
+    const res=await proxy(request("/.well-known/launchpad"),env,ctx);
+    assert.equal(res.status,503);
+    assert.deepEqual(await res.json(),{release:"build1",version:"verified",checks:[true,false]});
+});

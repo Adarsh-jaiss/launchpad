@@ -404,3 +404,9 @@ button:disabled { opacity: .55; cursor: wait; }
 .event-line time { text-align:right; }
 @media(max-width:1080px){.deploy-layout{grid-template-columns:1fr}.deploy-aside{position:static}}
 @media(max-width:720px){.service-editor,.service-summary{grid-template-columns:1fr 1fr}.event-line:not([hidden]){grid-template-columns:1fr auto}.event-line time{grid-column:1/-1;text-align:left}.form-section{padding:16px}}
+
+.sign-in { min-height:100dvh; display:grid; place-items:center; padding:20px; background:radial-gradient(ellipse at 50% 35%, #e9e7ff 0, transparent 60%); }
+.sign-in .panel { width:min(100%,410px); text-align:center; padding:42px 34px; box-shadow:0 16px 60px #4230620d; }
+.sign-in img { margin:0 auto 22px; }
+.sign-in p { margin-top:12px; color:var(--color-text-secondary); }
+.sign-in .btn { margin:24px 0 10px; min-height:44px; }

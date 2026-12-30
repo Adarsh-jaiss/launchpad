@@ -55,3 +55,13 @@ preview: web/static/css/app.css
 ui: web/static/css/app.css
 	mkdir -p bin
 	LAUNCHPAD_PREVIEW_FILE=$(CURDIR)/bin/launchpad.html go test -count=1 -run TestOfflinePreview ./cmd/dispatch
+
+.PHONY: demo cloudflare cloudflare-check
+demo:
+	docker compose -f compose.preview.yml up --build
+
+cloudflare-check:
+	node cloudflare/selfhost.mjs --check-worker
+
+cloudflare:
+	node --env-file=.env.cloudflare cloudflare/selfhost.mjs
