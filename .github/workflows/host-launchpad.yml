@@ -1,0 +1,49 @@
+name: Deploy Launchpad to Cloudflare
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: launchpad-sixteenlabs-host
+  cancel-in-progress: false
+jobs:
+  backend:
+    uses: ./.github/workflows/ci.yml
+  containers:
+    uses: ./.github/workflows/container-smoke.yml
+  deploy:
+    needs: [backend, containers]
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    environment:
+      name: launchpad-host
+      url: https://launchpad.sixteenlabs.space
+    env:
+      LAUNCHPAD_NAME: launchpad-sixteenlabs
+      LAUNCHPAD_DOMAIN: launchpad.sixteenlabs.space
+      WRANGLER_SEND_METRICS: "false"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Prepare Cloudflare tooling
+        run: |
+          npm install --prefix "$RUNNER_TEMP/cli" --no-audit --no-fund wrangler@4.173.1
+          echo "$RUNNER_TEMP/cli/node_modules/.bin" >> "$GITHUB_PATH"
+      - name: Verify Worker configuration
+        run: node cloudflare/selfhost.mjs --check-worker
+      - name: Publish Launchpad and verify the custom domain
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          GITHUB_OWNER_ID: ${{ secrets.LP_OWNER_ID }}
+          GITHUB_CLIENT_ID: ${{ secrets.LP_OAUTH_ID }}
+          GITHUB_CLIENT_SECRET: ${{ secrets.LP_OAUTH_SECRET }}
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          ENCRYPTION_KEY: ${{ secrets.ENCRYPTION_KEY }}
+          SESSION_SECRET: ${{ secrets.SESSION_SECRET }}
+        run: node cloudflare/selfhost.mjs

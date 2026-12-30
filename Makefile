@@ -56,12 +56,27 @@ ui: web/static/css/app.css
 	mkdir -p bin
 	LAUNCHPAD_PREVIEW_FILE=$(CURDIR)/bin/launchpad.html go test -count=1 -run TestOfflinePreview ./cmd/dispatch
 
-.PHONY: demo cloudflare cloudflare-check
+.PHONY: demo cloudflare cloudflare-check cloudflare-preflight cloudflare-smoke cloudflare-verified verify-host
 demo:
 	docker compose -f compose.preview.yml up --build
 
 cloudflare-check:
-	node cloudflare/selfhost.mjs --check-worker
+	node --env-file-if-exists=.env.cloudflare cloudflare/selfhost.mjs --check-worker
+
+cloudflare-preflight:
+	node --env-file=.env.cloudflare cloudflare/selfhost.mjs --preflight
+
+cloudflare-smoke:
+	node cloudflare/smoke.mjs https://launchpad.sixteenlabs.space
 
 cloudflare:
 	node --env-file=.env.cloudflare cloudflare/selfhost.mjs
+
+
+verify-host:
+	sh tests/verify-host.sh
+
+cloudflare-verified: cloudflare-preflight
+	$(MAKE) verify-host
+	$(MAKE) cloudflare-check
+	$(MAKE) cloudflare

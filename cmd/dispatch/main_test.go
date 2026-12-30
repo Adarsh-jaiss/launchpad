@@ -100,3 +100,48 @@ func TestOAuthRouter(t *testing.T) {
 		}
 	}
 }
+
+// Exercise the actual OAuth router with the public HTTPS origin and no GitHub
+// token, external identity exchange or live database.
+func TestCustomDomainLogin(t *testing.T) {
+	if err := templates(false); err != nil {
+		t.Fatal(err)
+	}
+	const origin = "https://launchpad.sixteenlabs.space"
+	cfg := &config.Config{BaseURL: origin, GitHubClientID: "fixture", GitHubClientSecret: "fixture-private-key", SessionSecret: make([]byte, 32), EncryptionKey: make([]byte, 32)}
+	router := liveRouter(t.Context(), cfg, &database.DB{}, monitor.Store{OAuth: true}, nil)
+	for _, path := range []string{"/healthz", "/login", "/static/js/app.js", "/static/favicon.svg"} {
+		w := httptest.NewRecorder()
+		router.ServeHTTP(w, httptest.NewRequest("GET", origin+path, nil))
+		if w.Code != 200 || w.Body.Len() == 0 || strings.Contains(w.Body.String(), cfg.GitHubClientSecret) {
+			t.Errorf("%s invalid public response: %d", path, w.Code)
+		}
+		if path == "/login" && (!strings.Contains(w.Body.String(), "Continue with GitHub") || !strings.Contains(w.Body.String(), "</html>")) {
+			t.Fatal("login template failed")
+		}
+	}
+	w := httptest.NewRecorder()
+	router.ServeHTTP(w, httptest.NewRequest("GET", origin+"/auth/github", nil))
+	location, err := w.Result().Location()
+	if err != nil || w.Code != 307 || location.Host != "github.com" || location.Path != "/login/oauth/authorize" || location.Query().Get("redirect_uri") != origin+"/auth/github/callback" || location.Query().Get("code_challenge_method") != "S256" || strings.Contains(location.String(), cfg.GitHubClientSecret) {
+		t.Fatal("invalid hosted OAuth redirect")
+	}
+	cookies := w.Result().Cookies()
+	if len(cookies) != 1 || cookies[0].Name != "oauth_state" || !cookies[0].HttpOnly || !cookies[0].Secure || cookies[0].SameSite != http.SameSiteLaxMode || cookies[0].Domain != "" {
+		t.Fatal("host-only OAuth cookie protection missing")
+	}
+	for _, tc := range []struct {
+		origin string
+		status int
+	}{
+		{origin, 303}, {"https://other.sixteenlabs.space", 403}, {"https://launchpad-sixteenlabs.example.workers.dev", 403}, {"", 403},
+	} {
+		r := httptest.NewRequest("POST", origin+"/auth/logout", nil)
+		r.Header.Set("Origin", tc.origin)
+		w := httptest.NewRecorder()
+		router.ServeHTTP(w, r)
+		if w.Code != tc.status {
+			t.Fatalf("origin %q, status %d", tc.origin, w.Code)
+		}
+	}
+}

@@ -39,6 +39,10 @@ make build
 
 The build produces `bin/launchpad`. The original Go entry point remains `./cmd/dispatch`. Set `TEST_DATABASE_URL` to a disposable PostgreSQL database to run the integration suite.
 
+## Cloudflare hosting
+
+Follow the [custom domain and OAuth setup](docs/cloudflare.md#host-launchpad-at-launchpadsixteenlabsspace) for `launchpad.sixteenlabs.space`. With private settings configured, run `make cloudflare-verified` or start the manual deployment workflow. `make cloudflare-smoke` checks an existing deployment.
+
 ## Engineering guide
 
 - [Product requirements](PRD.md) and [implementation status by requirement](docs/roadmap.md)

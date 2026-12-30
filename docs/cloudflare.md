@@ -46,11 +46,53 @@ The workflow uses [Worker rollback](https://developers.cloudflare.com/workers/ve
 
 If GitHub or the health probe gives an uncertain result, stop new changes. Check the GitHub attempt, Cloudflare deployment history, public probe and application logs together. A failed run can leave resources deployed. An unknown request holds the staging lock. Preserve evidence and follow the [recovery procedure](deployment.md) before retrying. Disconnecting revokes the Launchpad policy. Remove GitHub secrets, revoke the token and clean up Workers, containers, stored images, KV and R2 separately when retiring a project.
 
-## Host Launchpad itself
+## Host Launchpad at launchpad.sixteenlabs.space
 
-Use Docker, Node 22 and Wrangler 4.173.1 on PATH. `make cloudflare-check` validates the Worker bundle with a fixture image. It skips Docker builds and live provider calls.
+The self-hosting entry point uses the dedicated Worker `launchpad-sixteenlabs` with a [Cloudflare Custom Domain](https://developers.cloudflare.com/workers/configuration/routing/custom-domains/). It sets `workers_dev` and preview URLs to false, sets `BASE_URL=https://launchpad.sixteenlabs.space` and checks the same hostname after deployment. Cloudflare manages the DNS record and certificate. Do not create a CNAME. A deployment can incur charges for Containers, KV and R2.
 
-1. Copy `.env.cloudflare.example` to `.env.cloudflare`. Fill in the account ID, token, workers.dev subdomain label and a unique Worker name. This deployment enables KV and R2.
-2. Register the OAuth App callback `https://<name>.<subdomain>.workers.dev/auth/github/callback`. Supply the numeric owner ID, OAuth client ID and secret, two persistent independent keys from `make keygen` and a dedicated reachable PostgreSQL URL with `sslmode=verify-full`. Keep the file private.
-3. Run `make cloudflare` from the project root. This publishes the root Dockerfile on port 8080 with `/readyz` as the service check. The remote smoke test checks assets, readiness, signed-out routes and the OAuth redirect. Repeat with `node cloudflare/smoke.mjs https://<name>.<subdomain>.workers.dev`.
-4. Complete GitHub consent and exercise the connected-repository steps above with a disposable application. The smoke test ends before consent. Verify that polling resumes after idle periods before using this hosting mode for unattended work.
+### Set up the account
+
+1. Verify that `sixteenlabs.space` is an active zone in the target account. Enable Containers and R2. Use an account-scoped token with access to deploy Workers and container images, manage custom domains, KV and R2, and read the zone and DNS records. The preflight checks [Worker domains](https://developers.cloudflare.com/api/workers/domains/methods/list/) and [DNS records](https://developers.cloudflare.com/api/dns/records/methods/list/). It stops for conflicting mappings or insufficient read access. The write permissions are exercised during deployment.
+2. [Register a GitHub OAuth App](https://github.com/settings/applications/new) with homepage `https://launchpad.sixteenlabs.space` and callback `https://launchpad.sixteenlabs.space/auth/github/callback`. Check the signed-in owner with `gh api user --jq .id`. This numeric user ID receives the first admin role.
+3. Provision a dedicated, externally reachable PostgreSQL database. The connection string must use `sslmode=verify-full` and a server certificate trusted by the application container. Startup applies the embedded migrations. Back up an existing Launchpad database first. Keep the same session and encryption keys across releases. Losing the encryption key makes stored OAuth tokens unreadable.
+
+### Publish from a workstation
+
+Use Node 22.9 or later, Docker with Linux amd64 support, Wrangler 4.173.1, Go 1.25+, npm, psql, OpenSSL and curl. If Wrangler is outside PATH, set `WRANGLER` to its absolute executable path. Keep the filled `.env.cloudflare` private. Create it only if it does not already exist.
+
+```sh
+test -f .env.cloudflare || (umask 077 && cp .env.cloudflare.example .env.cloudflare)
+```
+
+Use `LAUNCHPAD_NAME=launchpad-sixteenlabs` and `LAUNCHPAD_DOMAIN=launchpad.sixteenlabs.space`. Leave `WORKERS_SUBDOMAIN` empty. Fill the two Cloudflare values, three GitHub values, database URL and persistent keys. For a new installation only, generate missing keys with `make keygen`. Use a password manager to keep a backup.
+
+```sh
+make cloudflare-verified
+```
+
+The command checks configuration and domain ownership, then runs `make verify-host` with temporary PostgreSQL and Docker containers, fixture credentials and local ports. It runs Go race tests, migration tests, the UI preview, the live Linux image and OAuth redirect checks. It validates the Worker with a dry run before publishing the root Dockerfile, Worker, KV and R2. The deployment waits for the expected release ID, Worker metadata and container readiness over HTTPS. The final smoke probe checks the public assets, sign-in boundary, secure OAuth state cookie and callback destination without completing GitHub consent.
+
+- `make cloudflare-check` bundles the Worker with a fixture image and has no live provider checks.
+- `make cloudflare-preflight` checks configuration, the domain and required local deployment tools without provisioning.
+- `make cloudflare` runs the deployment and smoke probe directly.
+- `make cloudflare-smoke` checks the public Launchpad hostname without publishing. For a different domain, run `node cloudflare/smoke.mjs https://your-host.example.org`.
+
+For workers.dev hosting, omit `LAUNCHPAD_DOMAIN`, specify `WORKERS_SUBDOMAIN` and use `https://<name>.<subdomain>.workers.dev/auth/github/callback` in GitHub. A custom hostname should be one label directly under the zone.
+
+### Publish from GitHub Actions
+
+The optional **Deploy Launchpad to Cloudflare** workflow runs manually on `main`. Create a separate `launchpad-host` GitHub environment with deployment restrictions and trusted reviewers. Keep these secrets separate from the workflow kit used for connected repositories.
+
+| Local name | Environment secret |
+|---|---|
+| `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN` | Same names |
+| `GITHUB_OWNER_ID` | `LP_OWNER_ID` |
+| `GITHUB_CLIENT_ID` | `LP_OAUTH_ID` |
+| `GITHUB_CLIENT_SECRET` | `LP_OAUTH_SECRET` |
+| `DATABASE_URL`, `SESSION_SECRET`, `ENCRYPTION_KEY` | Same names |
+
+Both the PostgreSQL suite and container smoke tests run before the job using deployment secrets. Only the publish step receives those secrets. A normal push does not start this deployment.
+
+### After publishing
+
+Confirm the public readiness probe, sign in through GitHub and connect a disposable repository. Exercise deployment, cancellation and rollback in staging before onboarding a real service. Use a separate staging-only database for the migration rehearsal. A cold container can pause background polling. Verify resumption before leaving a deployment unattended. If a probe times out, inspect Worker versions, DNS, TLS, container logs and database connectivity before retrying. Deployment may already have created billable resources.

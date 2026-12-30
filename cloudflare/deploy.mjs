@@ -9,9 +9,14 @@ import {setTimeout as delay} from "node:timers/promises";
 const uuid=/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/;
 function check(test,message){if(!test) throw new Error(message);}
 const kit=fileURLToPath(new URL(".",import.meta.url));
-export function validate(p){
-    check(/^[a-f0-9]{32}$/.test(p.account)&&/^[a-z][a-z0-9-]{1,50}[a-z0-9]$/.test(p.name)&&/^[a-z0-9][a-z0-9-]{0,61}[a-z0-9]$/.test(p.subdomain),"Invalid account or Worker name");
-    if (process.env.GITHUB_REPOSITORY_ID) check(p.name.startsWith("lp-"+process.env.GITHUB_REPOSITORY_ID+"-"),"Project does not belong to this repository");
+// Only the local self-hosting entry point can pass a custom domain. A
+// repository workflow's project JSON cannot change the public hostname.
+export function validate(p,domain=""){
+    if(domain) check(typeof domain==="string" && domain.length<=253 && domain.split(".").length>=3 &&
+        domain.split(".").every(part=>/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(part)) &&
+        /[a-z]$/.test(domain) && !domain.endsWith(".workers.dev"),"Invalid custom hostname");
+    check(/^[a-f0-9]{32}$/.test(p.account)&&/^[a-z][a-z0-9-]{1,50}[a-z0-9]$/.test(p.name)&&(domain || (typeof p.subdomain==="string" && /^[a-z0-9][a-z0-9-]{0,61}[a-z0-9]$/.test(p.subdomain))),"Invalid account or Worker name");
+    if (!domain && process.env.GITHUB_REPOSITORY_ID) check(p.name.startsWith("lp-"+process.env.GITHUB_REPOSITORY_ID+"-"),"Project does not belong to this repository");
     check(Array.isArray(p.services)&&p.services.length>=1&&p.services.length<=6&&p.services[0].prefix==="/","Configure one root service and up to five others");
     const prefixes=new Set();
     for(const s of p.services){
@@ -21,11 +26,15 @@ export function validate(p){
         prefixes.add(s.prefix);
     }
 }
-export function config(p,release,dir,namespace,bucket){
-    validate(p);
+export function config(p,release,dir,namespace,bucket,domain=""){
+    validate(p,domain);
     const cfg={name:p.name,account_id:p.account,main:"entry.mjs",compatibility_date:"2026-10-01",workers_dev:true,preview_urls:false,
         exports:{},durable_objects:{bindings:[]},containers:[],version_metadata:{binding:"VERSION"},
         vars:{ROUTING:{release,services:p.services.map(({prefix,port,health})=>({prefix,port,health}))}}};
+    if(domain) {
+        cfg.workers_dev=false;
+        cfg.routes=[{pattern:domain,custom_domain:true}];
+    }
     if(p.cache)cfg.kv_namespaces=[{binding:"CACHE",id:namespace}];
     if(p.storage)cfg.r2_buckets=[{binding:"ASSETS",bucket_name:bucket}];
     for(const [i,s] of p.services.entries()){
@@ -49,17 +58,18 @@ export function validateRestore(restore, current){
         && restore.expected!==restore.target,"Invalid rollback");
     check(current?.release===restore.expected && current.version===restore.expected_version,"Current release or Worker version has changed");
 }
-async function main(){
-    const p=JSON.parse(process.env.LP_PROJECT || readFileSync("cloudflare/project.json","utf8"));
-    validate(p);
-    const release=process.env.LP_RELEASE || randomUUID();
-    const restore=JSON.parse(process.env.LP_RESTORE || "null");
+export async function deploy(hosting){
+    const p=hosting?.project ?? JSON.parse(process.env.LP_PROJECT || readFileSync("cloudflare/project.json","utf8"));
+    const domain=hosting?.domain || "";
+    validate(p,domain);
+    const release=hosting ? randomUUID() : process.env.LP_RELEASE || randomUUID();
+    const restore=hosting ? null : JSON.parse(process.env.LP_RESTORE || "null");
     check(uuid.test(release),"Invalid release ID");
     const dir=mkdtempSync(join(tmpdir(),"launchpad-"));
     const token=process.env.CLOUDFLARE_API_TOKEN;
     const checkWorker=process.argv.includes("--check-worker");
     const dry=checkWorker||process.argv.includes("--dry-run");
-    const endpoint="https://"+p.name+"."+p.subdomain+".workers.dev/.well-known/launchpad";
+    const endpoint="https://"+(domain || p.name+"."+p.subdomain+".workers.dev")+"/.well-known/launchpad";
     function wrangler(...args){
         const env={...process.env,CLOUDFLARE_ACCOUNT_ID:p.account,WRANGLER_SEND_METRICS:"false"};
         delete env.LAUNCHPAD_RUNTIME;
@@ -80,7 +90,7 @@ async function main(){
     try {
         if(!dry){
             check(token,"CLOUDFLARE_API_TOKEN required");
-            check((await api("/workers/subdomain")).result.subdomain===p.subdomain,"Wrong workers.dev subdomain");
+            if(!domain)check((await api("/workers/subdomain")).result.subdomain===p.subdomain,"Wrong workers.dev subdomain");
         }
         if(restore){
             check(!dry,"Rollback requires live verification");
@@ -88,10 +98,10 @@ async function main(){
             wrangler("rollback",restore.version,"--name",p.name,"-y","--message","Launchpad restore "+release);
         }else{
             const bucket=p.name+"-assets";
-            const cfg=config(p,release,dir,"0".repeat(32),bucket);
+            const cfg=config(p,release,dir,"0".repeat(32),bucket,domain);
             for(const file of ["worker.mjs","proxy.mjs"])copyFileSync(join(kit,file),join(dir,file));
             writeFileSync(join(dir,"entry.mjs"),entry(p.services.length));
-            const runtime=JSON.parse(process.env.LAUNCHPAD_RUNTIME||"{}");
+            const runtime=hosting?.runtime ?? JSON.parse(process.env.LAUNCHPAD_RUNTIME||"{}");
             for(const [index,values] of Object.entries(runtime)){
                 check(/^[0-5]$/.test(index)&&p.services[index]&&values&&typeof values==="object"&&Object.values(values).every(v=>typeof v==="string"),"Invalid service environment");
             }
@@ -143,4 +153,4 @@ async function main(){
         throw new Error("Cloudflare version or service health unverified");
     }finally{rmSync(dir,{recursive:true,force:true});}
 }
-if(resolve(process.argv[1]||"")===fileURLToPath(import.meta.url))main().catch(e=>{console.error(e instanceof SyntaxError?"Invalid configuration JSON":e.message);process.exitCode=1});
+if(resolve(process.argv[1]||"")===fileURLToPath(import.meta.url))deploy().catch(e=>{console.error(e instanceof SyntaxError?"Invalid configuration JSON":e.message);process.exitCode=1});

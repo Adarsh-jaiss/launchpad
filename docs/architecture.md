@@ -116,3 +116,7 @@ SSE checks the latest change time among authorized repositories every two second
 Migration 006 stores service configuration on each Cloudflare policy and records the observed release ID, Worker version and observation time in `cloudflare_releases`. Staging changes share a repository-wide exclusion index, including unresolved requests. The most recent successful observation supplies the expected current release.
 
 GitHub Actions builds containers and runs Wrangler. The Worker forwards requests by path to a Durable Object per service and release. A public probe reports the release ID, Worker version and health checks. Both the runner and the control service query it. See [Cloudflare staging](cloudflare.md) for the trust boundary and [the workflow contract](workflow-contract.md) for the planned production evidence. The [roadmap](roadmap.md) lists the associated gates and the [decision record](decisions.md) explains the tradeoffs.
+
+## Hosting the control plane
+
+For the configured custom domain, HTTPS traffic to `launchpad.sixteenlabs.space` reaches the Launchpad Worker, then the release-specific Durable Object and Linux container. The app reads durable data from external PostgreSQL. The self-hosted instance uses OAuth and a single public origin. Connected repository deployments remain separate Workers with their own approvals and secrets. See [deployment and verification](cloudflare.md).

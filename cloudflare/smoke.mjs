@@ -16,16 +16,22 @@ export async function smoke(base,send=fetch){
     for(const path of ["/dashboard","/deployments","/services","/services/new","/services/1","/activity","/pipelines"]){
         const res=await get(path);
         assert.equal(res.status,303,path);
-        assert.equal(new URL(res.headers.get("location"),url).pathname,"/login");
+        assert.equal(new URL(res.headers.get("location"),url).href,url.origin+"/login");
     }
     assert.equal((await get("/api/v1/me")).status,401);
     const oauth=await get("/auth/github");
     assert.equal(oauth.status,307);
     const location=new URL(oauth.headers.get("location"));
     assert.equal(location.origin,"https://github.com");
+    assert.equal(location.pathname,"/login/oauth/authorize");
+    assert.ok(location.searchParams.get("state"));
+    assert.ok(location.searchParams.get("code_challenge"));
+    const state=oauth.headers.getSetCookie().find(h=>h.startsWith("oauth_state="));
+    assert.ok(state && /; HttpOnly/i.test(state) && /; SameSite=Lax/i.test(state),"Missing OAuth state protections");
+    if(url.protocol==="https:")assert.ok(/; Secure/i.test(state),"Insecure OAuth cookie");
     assert.equal(location.searchParams.get("redirect_uri"),url.origin+"/auth/github/callback");
     assert.equal(location.searchParams.get("code_challenge_method"),"S256");
     assert.equal(location.searchParams.get("scope"),"repo");
-    console.log("Launchpad readiness, assets, authentication boundaries and OAuth redirect passed at",url.origin);
+    if(send===fetch)console.log("Launchpad readiness, assets, authentication boundaries and OAuth redirect passed at",url.origin);
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href)await smoke(process.argv[2]);
