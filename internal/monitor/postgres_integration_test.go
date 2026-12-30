@@ -266,7 +266,18 @@ func TestOAuthWorkspaceAndQueue(t *testing.T) {
 		}
 		return c
 	}}
-	u := &auth.ContextUser{ID: 7, OAuthToken: "oauth", Role: "admin", Connected: map[int64]bool{3: true}}
+	access := auth.Access{DB: db.Pool, OAuth: true, Client: s.Client}
+	u, err := access.ResolveSession(ctx, "s", key, true)
+	if err != nil || u.ID != 7 || u.Login != "dev" || u.Role != "admin" || !u.Connected[3] ||
+		len(u.Tracked) != 1 || u.Tracked[0].RepoFullName != "org/web" {
+		t.Fatal("failed to resolve connected workspace", err)
+	}
+	if _, err = db.Pool.Exec(ctx, "INSERT INTO sessions(id,user_id,expires_at) VALUES('expired',7,now()-interval '1 hour')"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = access.ResolveSession(ctx, "expired", key, true); !errors.Is(err, auth.ErrSession) {
+		t.Fatal("expected expired session", err)
+	}
 	repo := gh.Repo{ID: 3, Owner: "org", Name: "web", FullName: "org/web", DefaultBranch: "main", Push: true, Admin: true}
 	if err = s.ChangePolicy(ctx, u, repo, 8, "ci", head, blob, ""); err != nil {
 		t.Fatal(err)
@@ -320,6 +331,9 @@ func TestOAuthWorkspaceAndQueue(t *testing.T) {
 			}
 			if _, err = db.Pool.Exec(ctx, "DELETE FROM role_bindings"); err != nil {
 				t.Fatal(err)
+			}
+			if _, err = access.ResolveSession(ctx, "s", key, true); !errors.Is(err, auth.ErrDenied) {
+				t.Fatal("expected revoked role to block workspace", err)
 			}
 			if err = store.Bind(ctx); err != nil {
 				t.Fatal(err)

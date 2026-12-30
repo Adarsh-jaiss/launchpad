@@ -32,7 +32,7 @@ Add an optional `LAUNCHPAD_RUNTIME` secret directly to the GitHub environment. I
 
 ## Check a deployed version
 
-For a previously connected repository, use **Connection settings → Download current workflow kit**. Review the changes and update `cloudflare/deploy.mjs` on the protected branch before the next operation. The script requires the expected Worker version for restores and reports the last failed probe. An older kit fails the exact-content check.
+For a previously connected repository, use **Connection settings → Download current workflow kit**. Review the changes and update `cloudflare/deploy.mjs` and `cloudflare/proxy.mjs` on the protected branch before the next operation. The script requires the expected Worker version for restores and reports the last failed probe. An older kit fails the exact-content check.
 
 **Last verified release** shows the recorded release ID, original source SHA, Worker version and observation time. Use **Check now** to compare a fresh probe with these recorded values. Every service check must pass and both the release ID and Worker version must match. The check never rewrites history. After a failure, inspect the Worker before continuing. A later deployment or configuration change can invalidate an earlier check.
 
@@ -49,6 +49,25 @@ If GitHub or the health probe gives an uncertain result, stop new changes. Check
 ## Host Launchpad at launchpad.sixteenlabs.space
 
 The self-hosting entry point uses the dedicated Worker `launchpad-sixteenlabs` with a [Cloudflare Custom Domain](https://developers.cloudflare.com/workers/configuration/routing/custom-domains/). It sets `workers_dev` and preview URLs to false, sets `BASE_URL=https://launchpad.sixteenlabs.space` and checks the same hostname after deployment. Cloudflare manages the DNS record and certificate. Do not create a CNAME. A deployment can incur charges for Containers, KV and R2.
+
+### Check container placement
+
+Only the Sixteen Labs host requests [Worker placement](https://developers.cloudflare.com/workers/configuration/placement/) near Singapore and the [Southeast Asia location hint](https://developers.cloudflare.com/changelog/post/2026-06-19-apac-ne-apac-se-location-hints/) for new release objects. These settings cannot guarantee a [container location](https://developers.cloudflare.com/containers/concepts/placement/). A cold start can change it. The host check reads the [runtime country](https://developers.cloudflare.com/containers/configuration/environment-variables/) through `X-Launchpad-Country` on `/readyz`. It reports the database readiness time and fails verification for any country outside Singapore or India, including an absent header on older releases. A failed check leaves the running version in place. Run `make cloudflare-status` again to sample current placement. An edge IP alone cannot establish where the container runs.
+
+### Measure page speed
+
+Production follows `main`. A Git push alone leaves the previous Worker running. Run `make cloudflare-verified` from a clean `main` checkout with the private `.env.cloudflare` file, or dispatch the hosting workflow on `main`. Compare the live release and Worker IDs with the deployment output using `make cloudflare-status`. The status command has no publishing side effects.
+
+Check **Network → Timing** in the browser after signing in. Reload Overview, Pipelines and Repositories several times from the same location. Record the first load separately from later loads. Use the document response's `Server-Timing` fields to locate delays.
+
+| Field | What it measures |
+|---|---|
+| `identity` | Session, profile, local role, connections and credential processing |
+| `github` | Fresh GitHub scope checks |
+| `overview` or `feed` | Page data retrieval and decoding |
+| `db` on `/readyz` | Database connection acquisition and schema readiness |
+
+These server measurements exclude the browser's network and rendering time. Compare `/healthz` with `/readyz` to help isolate database delays. A successful readiness check alone cannot demonstrate signed-in performance. Keep session cookies and authorization headers out of shared reports.
 
 ### Set up the account
 

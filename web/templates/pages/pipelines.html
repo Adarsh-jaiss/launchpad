@@ -6,7 +6,7 @@
     {{if .Preview}}
     <span class="badge text-status-pending bg-status-pending-bg">Preview · sample runs</span>
     {{else}}
-    <span id="feed-state" role="status" class="text-xs text-text-secondary">Connecting to updates…</span>
+    {{if .User.PipelineRepos}}<span id="feed-state" data-revision="{{.Page.Revision.UnixMicro}}" role="status" class="text-xs text-text-secondary">Connecting to updates…</span>{{end}}
     {{end}}
 </div>
 {{if not .User.PipelineRepos}}<a href="/repos" class="btn btn-primary mb-4">Connect a repository</a>{{end}}

@@ -125,23 +125,67 @@ func ParseFilter(q url.Values) (Filter, error) {
 
 // Snapshot is shared by the HTML and JSON endpoints.
 type Snapshot struct {
-	Runs      []Run      `json:"runs"`
-	Next      string     `json:"next_cursor,omitempty"`
-	LastSync  *time.Time `json:"last_sync_at"`
-	Stale     bool       `json:"stale"`
-	SyncError string     `json:"sync_error,omitempty"`
+	Revision  time.Time       `json:"-"`
+	Services  []ServiceRecord `json:"-"`
+	Runs      []Run           `json:"runs"`
+	Next      string          `json:"next_cursor,omitempty"`
+	LastSync  *time.Time      `json:"last_sync_at"`
+	Stale     bool            `json:"stale"`
+	SyncError string          `json:"sync_error,omitempty"`
 }
 
-// Runs applies authorization before filtering and keyset pagination.
+// Runs is also used outside the HTTP feed, without per-user sync metadata.
 func (s Store) Runs(ctx context.Context, ids []int64, f Filter) (Snapshot, error) {
+	return s.PipelinePage(ctx, ids, f, 0, false)
+}
+
+// PipelinePage sends the scoped feed and its metadata together. Read the
+// revision before the runs so a change during rendering still invalidates it.
+func (s Store) PipelinePage(ctx context.Context, ids []int64, f Filter, actor int64, fullPage bool) (Snapshot, error) {
 	const limit = 30
 	var page Snapshot
-	err := s.DB.QueryRow(ctx, `SELECT last_sync_at,coalesce(sync_error,'') FROM organizations WHERE id=$1`, s.OrgID).Scan(&page.LastSync, &page.SyncError)
-	if err != nil {
-		return page, err
+	if len(ids) == 0 && s.OAuth {
+		return page, nil
 	}
-	page.Stale = page.LastSync == nil || page.SyncError != "" || time.Since(*page.LastSync) > 2*syncInterval
-	rows, err := s.DB.Query(ctx, `
+	var batch pgx.Batch
+	if fullPage {
+		batch.Queue(revisionSQL, s.OrgID, ids).QueryRow(func(row pgx.Row) error {
+			return row.Scan(&page.Revision)
+		})
+	}
+	if !s.OAuth {
+		batch.Queue(`SELECT last_sync_at,coalesce(sync_error,'') FROM organizations WHERE id=$1`, s.OrgID).QueryRow(func(row pgx.Row) error {
+			return row.Scan(&page.LastSync, &page.SyncError)
+		})
+	} else if actor > 0 {
+		batch.Queue(`SELECT CASE WHEN count(*)=count(synced_at) THEN min(synced_at) END,
+            coalesce(max(sync_failure),'') FROM tracked_repos WHERE user_id=$1 AND github_repo_id=ANY($2::bigint[])
+            AND ($3::bigint=0 OR github_repo_id=$3)`, actor, ids, f.RepoID).QueryRow(func(row pgx.Row) error {
+			return row.Scan(&page.LastSync, &page.SyncError)
+		})
+	}
+	s.queueRuns(&batch, ids, f, limit+1, &page.Runs)
+	if fullPage && s.OAuth {
+		s.queueServices(&batch, ids, &page.Services)
+	}
+	if err := s.DB.SendBatch(ctx, &batch).Close(); err != nil {
+		return Snapshot{}, err
+	}
+	if s.OAuth {
+		page.Stale = actor > 0 && (page.LastSync == nil || page.SyncError != "" || time.Since(*page.LastSync) > 3*time.Minute)
+	} else {
+		page.Stale = page.LastSync == nil || page.SyncError != "" || time.Since(*page.LastSync) > 2*syncInterval
+	}
+	if len(page.Runs) > limit {
+		page.Runs = page.Runs[:limit]
+		last := page.Runs[limit-1]
+		page.Next = fmt.Sprintf("%d.%d.%d", last.Created.UnixMicro(), last.ID, last.Attempt)
+	}
+	return page, nil
+}
+
+func (s Store) queueRuns(batch *pgx.Batch, ids []int64, f Filter, limit int, dst *[]Run) {
+	batch.Queue(`
  SELECT w.github_run_id,w.attempt,r.id,coalesce(r.owner_login,$15),r.name,w.workflow_id,w.workflow_name,w.run_number,
  w.title,w.branch,w.sha,w.actor,w.triggering_actor,w.event,w.status,w.conclusion,w.created_at,w.updated_at
  FROM workflow_runs w JOIN repositories r ON r.id=w.repository_id
@@ -157,26 +201,19 @@ func (s Store) Runs(ctx context.Context, ids []int64, f Filter) (Snapshot, error
  AND ($10::timestamptz IS NULL OR w.created_at < $10)
  AND ($11::timestamptz IS NULL OR (w.created_at,w.github_run_id,w.attempt)<($11,$12::bigint,$13::int))
  ORDER BY w.created_at DESC,w.github_run_id DESC,w.attempt DESC LIMIT $14`,
-		s.OrgID, ids, f.RepoID, f.Status, f.Branch, f.Actor, f.Workflow, f.Search, f.From, f.Until, f.before, f.runID, f.attempt, limit+1, s.Org, f.ServiceID)
-	if err != nil {
-		return page, err
-	}
-	page.Runs, err = pgx.CollectRows(rows, pgx.RowToStructByPos[Run])
-	if err != nil {
-		return page, err
-	}
-	if len(page.Runs) > limit {
-		page.Runs = page.Runs[:limit]
-		last := page.Runs[limit-1]
-		page.Next = fmt.Sprintf("%d.%d.%d", last.Created.UnixMicro(), last.ID, last.Attempt)
-	}
-	return page, nil
+		s.OrgID, ids, f.RepoID, f.Status, f.Branch, f.Actor, f.Workflow, f.Search, f.From, f.Until, f.before, f.runID, f.attempt, limit, s.Org, f.ServiceID).Query(func(rows pgx.Rows) error {
+		runs, err := pgx.CollectRows(rows, pgx.RowToStructByPos[Run])
+		*dst = runs
+		return err
+	})
 }
+
+const revisionSQL = `SELECT coalesce(max(changed_at),'epoch'::timestamptz) FROM repositories
+ WHERE organization_id=$1 AND installed AND id=ANY($2::bigint[])`
 
 // Revision is scoped to the user's repository IDs. Clients refresh on reconnect.
 func (s Store) Revision(ctx context.Context, ids []int64) (time.Time, error) {
 	var revision time.Time
-	err := s.DB.QueryRow(ctx, `SELECT coalesce(max(changed_at),'epoch'::timestamptz) FROM repositories
- WHERE organization_id=$1 AND installed AND id=ANY($2::bigint[])`, s.OrgID, ids).Scan(&revision)
+	err := s.DB.QueryRow(ctx, revisionSQL, s.OrgID, ids).Scan(&revision)
 	return revision, err
 }

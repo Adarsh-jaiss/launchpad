@@ -4,8 +4,14 @@ One Go process hosts the HTTP server and two workers. A dedicated PostgreSQL dat
 
 ## OAuth workspace
 
+Launchpad verifies the signed session cookie and reads the unexpired session, profile, current role and ordered connection IDs in one SQL statement. The page and sidebar share the resulting scope only for this request. No permission grant is cached between requests.
+
+For OAuth workspace reads with one to three connections, Launchpad asks GitHub for those repository IDs concurrently. A missing repository drops out of view. Read-only access alone can include public repositories outside the user's affiliations, so Launchpad checks the full authenticated repository list if a result lacks write access. An empty workspace checks the signed-in GitHub identity. Discovery, writes and larger workspaces use the full list. After the first page, the reader fetches up to three advertised pages together, preserves order and rejects failed reads. GitHub App mode still requires organization membership and the installation scope.
+
+The overview sends daily counts, six recent attempts and service summaries in one PostgreSQL batch. The full pipelines page batches the repository revision, sync state, attempts and service filters. API and partial reads omit the service list and revision. A service-specific filter first validates that service against the current repository scope. See [the timing checks](cloudflare.md#measure-page-speed).
+
 ```text
-Browser → signed session → role and GitHub /user/repos → repository picker
+Browser → signed session → role and GitHub visibility → repository picker
                                       │
                            connected repository IDs
                               │                  │
@@ -18,7 +24,7 @@ Browser → signed session → role and GitHub /user/repos → repository picker
                                    GitHub Actions → attempt verification
 ```
 
-Migration 004 adds repository owner names, connection leases and sync status. The singleton uses the negative numeric owner ID and installation ID zero to keep OAuth workspaces distinct from positive installation identities. One SQL statement creates the workspace and grants its first admin. Revocation survives restarts. Repository selection is per user. Policy and run history are shared within the current repository scope. The OAuth callback discovers personal and organization repositories via paginated user access. A protected request requires a role and fresh GitHub visibility. Feed, job, log, observability and control routes additionally require a connection. Listing available repositories and connecting or disconnecting are separate operations.
+Migration 004 adds repository owner names, connection leases and sync status. The singleton uses the negative numeric owner ID and installation ID zero to keep OAuth workspaces distinct from positive installation identities. One SQL statement creates the workspace and grants its first admin. Revocation survives restarts. Repository selection is per user. Policy and run history are shared within the current repository scope. The OAuth callback checks the GitHub identity and local role. The repository picker loads the paginated list after redirect. A protected request requires a role and fresh GitHub visibility. Feed, job, log, observability and control routes additionally require a connection. Listing available repositories and connecting or disconnecting are separate operations.
 
 The polling worker leases one connected repository with a bound, signed-in actor at a time. It checks GitHub by repository ID before storing repository and owner details. It syncs the last hour roughly every minute and reconciles workflow definitions and the configured history window every 15 minutes. Errors delay a connection for at least five minutes. Staleness uses the oldest sync in the caller's authorized selection. A session is required for polling. Reconnects preserve GitHub IDs. App and OAuth paths use the same attempt projection and SSE feed.
 
@@ -109,7 +115,7 @@ The serial reconciler starts immediately, then waits 15 minutes between passes o
 
 `GET /api/v1/pipelines` and `GET /pipelines` accept `repository_id`, `service_id`, `status`, `branch`, `actor`, `workflow`, `q`, `from`, `to` and `cursor`. Dates use inclusive UTC calendar days. Search covers run ID, SHA, repository, workflow and title. Pages contain up to 30 attempts ordered by creation time, run ID and attempt descending. Send the returned `next_cursor` with unchanged filters. A specific out-of-scope repository returns 403. Malformed or repeated filters return 400.
 
-SSE checks the latest change time among authorized repositories every two seconds. A refresh event carries an empty object. The browser refetches a freshly authorized snapshot on change or reconnect, deferring swaps while a run is open. Streams end after 90 seconds. GitHub logs are fetched separately and never streamed through SSE.
+SSE checks the latest change time among authorized repositories every two seconds. The browser sends the revision from the first page in `since`. The server reads the revision before the runs, so a change during rendering triggers a refresh. A matching first connection sends a ready event and avoids a duplicate feed request. Browsers reconnecting with `Last-Event-ID` refresh the snapshot to include sync status. Each event carries an empty object. Each refresh checks authorization and defers swaps while a run is open. Streams end after 90 seconds. GitHub logs are fetched separately and never streamed through SSE.
 
 ## Deployment boundary
 

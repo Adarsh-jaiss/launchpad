@@ -113,13 +113,8 @@ func (h *ReposHandler) Detail(w http.ResponseWriter, r *http.Request) {
 
 func (h *ReposHandler) ReposPage(w http.ResponseWriter, r *http.Request) {
 	user := auth.UserFromContext(r.Context())
-	tracked, err := h.trackedRepos.ListByUser(r.Context(), user.ID)
-	if err != nil {
-		http.Error(w, "bookmarks unavailable", 503)
-		return
-	}
-	trackedSet := make(map[string]bool, len(tracked))
-	for _, t := range visibleTracked(user, tracked) {
+	trackedSet := make(map[string]bool, len(user.Tracked))
+	for _, t := range user.Tracked {
 		trackedSet[t.RepoFullName] = true
 	}
 	renderRepositories(w, r, user.Repositories, trackedSet)
@@ -167,36 +162,12 @@ func (h *ReposHandler) UntrackRepo(w http.ResponseWriter, r *http.Request) {
 
 func (h *ReposHandler) SidebarRepos(w http.ResponseWriter, r *http.Request) {
 	user := auth.UserFromContext(r.Context())
-	repos, err := h.trackedRepos.ListByUser(r.Context(), user.ID)
-	if err != nil {
-		http.Error(w, "failed to load repos", 503)
-		return
-	}
-	renderer.Partial(w, "sidebar_repos", map[string]any{"Repos": visibleTracked(user, repos)})
+	renderer.Partial(w, "sidebar_repos", map[string]any{"Repos": user.Tracked})
 }
 
 func (h *ReposHandler) RepoDetail(w http.ResponseWriter, r *http.Request) {
 	user := auth.UserFromContext(r.Context())
 	repo := auth.Repository(r.Context())
-	tracked, err := h.trackedRepos.IsTracked(r.Context(), user.ID, repo.ID)
-	if err != nil {
-		http.Error(w, "bookmarks unavailable", 503)
-		return
-	}
+	tracked := slices.ContainsFunc(user.Tracked, func(t models.TrackedRepo) bool { return t.RepoID == repo.ID })
 	renderer.Page(w, "repo_detail", map[string]any{"User": user, "Repo": repo, "Tracked": tracked, "ActivePage": "repos"})
-}
-
-func visibleTracked(user *auth.ContextUser, repos []models.TrackedRepo) []models.TrackedRepo {
-	allowed := make(map[int64]gh.Repo, len(user.Repositories))
-	for _, repo := range user.Repositories {
-		allowed[repo.ID] = repo
-	}
-	visible := make([]models.TrackedRepo, 0, len(repos))
-	for _, bookmark := range repos {
-		if repo, ok := allowed[bookmark.RepoID]; ok {
-			bookmark.RepoOwner, bookmark.RepoName, bookmark.RepoFullName = repo.Owner, repo.Name, repo.FullName
-			visible = append(visible, bookmark)
-		}
-	}
-	return visible
 }

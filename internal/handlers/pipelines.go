@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -28,7 +29,7 @@ func scope(user *auth.ContextUser) []int64 {
 	return ids
 }
 
-func (p Pipelines) snapshot(w http.ResponseWriter, r *http.Request) (monitor.Snapshot, bool) {
+func (p Pipelines) snapshot(w http.ResponseWriter, r *http.Request, fullPage bool) (monitor.Snapshot, bool) {
 	f, err := monitor.ParseFilter(r.URL.Query())
 	if err != nil {
 		http.Error(w, "invalid filters", 400)
@@ -57,27 +58,19 @@ func (p Pipelines) snapshot(w http.ResponseWriter, r *http.Request) (monitor.Sna
 			f.RepoID = repo
 		}
 	}
-	page, err := p.Store.Runs(r.Context(), ids, f)
+	start := time.Now()
+	page, err := p.Store.PipelinePage(r.Context(), ids, f, auth.UserFromContext(r.Context()).ID, fullPage)
 	if err != nil {
 		http.Error(w, "pipelines unavailable", 503)
 		return monitor.Snapshot{}, false
 	}
-	if p.Store.OAuth {
-		err = p.Store.DB.QueryRow(r.Context(), `SELECT CASE WHEN count(*)=count(synced_at) THEN min(synced_at) END,
-   coalesce(max(sync_failure),'') FROM tracked_repos WHERE user_id=$1 AND github_repo_id=ANY($2::bigint[])
-   AND ($3::bigint=0 OR github_repo_id=$3)`, auth.UserFromContext(r.Context()).ID, ids, f.RepoID).Scan(&page.LastSync, &page.SyncError)
-		if err != nil {
-			http.Error(w, "connection status unavailable", 503)
-			return monitor.Snapshot{}, false
-		}
-		page.Stale = len(ids) > 0 && (page.LastSync == nil || page.SyncError != "" || time.Since(*page.LastSync) > 3*time.Minute)
-	}
+	w.Header().Add("Server-Timing", fmt.Sprintf("feed;dur=%.2f", time.Since(start).Seconds()*1000))
 	return page, true
 }
 
 // List returns the cursor-paginated organization feed.
 func (p Pipelines) List(w http.ResponseWriter, r *http.Request) {
-	page, ok := p.snapshot(w, r)
+	page, ok := p.snapshot(w, r, false)
 	if !ok {
 		return
 	}
@@ -87,19 +80,11 @@ func (p Pipelines) List(w http.ResponseWriter, r *http.Request) {
 
 // Page renders either the complete feed or the refreshed run list.
 func (p Pipelines) Page(w http.ResponseWriter, r *http.Request) {
-	page, ok := p.snapshot(w, r)
+	page, ok := p.snapshot(w, r, r.Header.Get("HX-Target") != "pipeline-results")
 	if !ok {
 		return
 	}
-	var services []serviceView
-	if p.Store.OAuth && r.Header.Get("HX-Target") != "pipeline-results" {
-		var err error
-		services, err = p.services(r, 0)
-		if err != nil {
-			http.Error(w, "Service filters unavailable", 503)
-			return
-		}
-	}
+	services := serviceViews(auth.UserFromContext(r.Context()), page.Services, 0)
 	renderPipelines(w, r, page, p.Store.Org, false, services...)
 }
 
@@ -135,14 +120,22 @@ func (p Pipelines) Events(w http.ResponseWriter, r *http.Request) {
 	end := time.NewTimer(90 * time.Second)
 	defer end.Stop()
 	var previous time.Time
-	for {
+	// The initial HTML already contains this revision. Later reconnects
+	// refresh sync status even when no workflow attempts have changed.
+	if micros, err := strconv.ParseInt(r.URL.Query().Get("since"), 10, 64); err == nil && micros >= 0 && r.Header.Get("Last-Event-ID") == "" {
+		previous = time.UnixMicro(micros)
+	}
+	for first := true; ; first = false {
 		revision, err := p.Store.Revision(r.Context(), ids)
 		if err != nil {
 			return
 		}
 		message := ": heartbeat\n\n"
+		if first {
+			message = "id: connected\nevent: ready\ndata: {}\n\n"
+		}
 		if !revision.Equal(previous) {
-			message = "event: refresh\ndata: {}\n\n"
+			message = "id: connected\nevent: refresh\ndata: {}\n\n"
 			previous = revision
 		}
 		if _, err = fmt.Fprint(w, message); err != nil || control.Flush() != nil {

@@ -13,8 +13,8 @@
     </nav>
     <div class="project-nav">
         <div class="nav-label">Connected repos <a href="/repos" aria-label="Add repository">{{template "icon-plus" .}}</a></div>
-        <div hx-get="/sidebar/repos" hx-trigger="load, refreshSidebar from:body" hx-target="this" hx-swap="innerHTML" hx-disinherit="hx-target hx-swap">
-            {{if eq .ActivePage "dashboard"}}{{template "sidebar_repos.html" .}}{{else}}<a href="/repos" class="sidebar-link">View repositories</a>{{end}}
+        <div hx-get="/sidebar/repos" hx-trigger="{{if .User.Preview}}load, {{end}}refreshSidebar from:body" hx-target="this" hx-swap="innerHTML" hx-disinherit="hx-target hx-swap">
+            {{if not .User.Preview}}{{template "sidebar_repos.html" (dict "Repos" .User.Tracked)}}{{else if eq .ActivePage "dashboard"}}{{template "sidebar_repos.html" .}}{{else}}<a href="/repos" class="sidebar-link">View repositories</a>{{end}}
         </div>
     </div>
     <div class="user-block">

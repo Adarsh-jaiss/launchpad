@@ -3,11 +3,13 @@ package auth
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"strings"
 	"time"
 
 	gh "github.com/adarsh-jaiss/launchpad/internal/github"
+	"github.com/adarsh-jaiss/launchpad/internal/models"
 	"github.com/gorilla/securecookie"
 )
 
@@ -28,10 +30,11 @@ type ContextUser struct {
 	Role         string
 	Repositories []gh.Repo
 	Connected    map[int64]bool
+	Tracked      []models.TrackedRepo `json:"-"`
+	githubTime   time.Duration
 }
 
 func (u *ContextUser) OAuthMode() bool { return u.Connected != nil }
-
 func (u *ContextUser) PipelineRepos() []gh.Repo {
 	if u.Connected == nil {
 		return u.Repositories
@@ -50,28 +53,40 @@ func UserFromContext(ctx context.Context) *ContextUser {
 	return u
 }
 
+type SessionResolver func(ctx context.Context, sessionID string, connectedOnly bool) (*ContextUser, error)
+
 type Middleware struct {
-	sessions      *SessionStore
-	secureCookie  *securecookie.SecureCookie
-	stateCookie   *securecookie.SecureCookie
-	secureCookies bool
-	getUserFunc   func(ctx context.Context, id int64) (*ContextUser, error)
+	sessions       *SessionStore
+	secureCookie   *securecookie.SecureCookie
+	stateCookie    *securecookie.SecureCookie
+	secureCookies  bool
+	resolveSession SessionResolver
 }
 
-func NewMiddleware(sessions *SessionStore, sessionSecret, encryptionKey []byte, secureCookies bool, getUserFunc func(ctx context.Context, id int64) (*ContextUser, error)) *Middleware {
+func NewMiddleware(sessions *SessionStore, sessionSecret, encryptionKey []byte, secureCookies bool, resolve SessionResolver) *Middleware {
 	sc := securecookie.New(sessionSecret, nil)
 	sc.MaxAge(0) // no max age on the encoding side; we handle expiry in DB
 
 	return &Middleware{
-		sessions:      sessions,
-		secureCookie:  sc,
-		stateCookie:   securecookie.New(sessionSecret, encryptionKey).MaxAge(300),
-		secureCookies: secureCookies,
-		getUserFunc:   getUserFunc,
+		sessions:       sessions,
+		secureCookie:   sc,
+		stateCookie:    securecookie.New(sessionSecret, encryptionKey).MaxAge(300),
+		secureCookies:  secureCookies,
+		resolveSession: resolve,
 	}
 }
 
 func (m *Middleware) RequireAuth(next http.Handler) http.Handler {
+	return m.authorize(next, false)
+}
+
+// WorkspaceRead is for read-only views of already connected repositories.
+// Discovery, installation and all writes retain the complete access check.
+func (m *Middleware) WorkspaceRead(next http.Handler) http.Handler {
+	return m.authorize(next, true)
+}
+
+func (m *Middleware) authorize(next http.Handler, connectedOnly bool) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		cookie, err := r.Cookie(cookieName)
 		if err != nil {
@@ -85,19 +100,12 @@ func (m *Middleware) RequireAuth(next http.Handler) http.Handler {
 			return
 		}
 
-		session, err := m.sessions.Get(r.Context(), sessionID)
-		if err != nil {
+		start := time.Now()
+		user, err := m.resolveSession(r.Context(), sessionID, connectedOnly && (r.Method == http.MethodGet || r.Method == http.MethodHead))
+		if errors.Is(err, ErrSession) {
 			m.handleUnauth(w, r)
 			return
 		}
-
-		if session.ExpiresAt.Before(time.Now()) {
-			m.sessions.Delete(r.Context(), sessionID)
-			m.handleUnauth(w, r)
-			return
-		}
-
-		user, err := m.getUserFunc(r.Context(), session.UserID)
 		if err != nil {
 			if errors.Is(err, ErrDenied) {
 				m.ClearSessionCookie(w)
@@ -109,6 +117,8 @@ func (m *Middleware) RequireAuth(next http.Handler) http.Handler {
 			return
 		}
 
+		w.Header().Add("Server-Timing", fmt.Sprintf("identity;dur=%.2f, github;dur=%.2f",
+			(time.Since(start)-user.githubTime).Seconds()*1000, user.githubTime.Seconds()*1000))
 		ctx := context.WithValue(r.Context(), userContextKey, user)
 		next.ServeHTTP(w, r.WithContext(ctx))
 	})

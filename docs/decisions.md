@@ -105,3 +105,15 @@ A successful upload can leave a running service even when the publishing machine
 ## 26. Normalize the GHCR image reference in each job
 
 GitHub preserves owner and repository capitalization. The publish workflow lowercases the entire repository path in both the platform builds and the separate manifest job. BuildKit digest outputs, Docker metadata, manifest sources and inspection all use the resulting reference. The original repository name and GitHub login stay unchanged.
+
+## 27. Verify placement independently from routing
+
+The Sixteen Labs database is in Singapore. Request nearby Worker and Durable Object placement on each new host release and verify the actual country from the container environment. Treat missing placement evidence as unverified. Do not replace a running release solely because of a probe failure. Connected projects keep their own default routing. See [placement checks](cloudflare.md#check-container-placement).
+
+## 28. Check connected repositories without enumerating the whole account
+
+Keep GitHub permissions fresh on every protected request. A small workspace can check up to three known IDs concurrently. Cap this path to bound API use for accounts with many connections. Require confirmation through the authenticated repository list when direct lookups show only read access. Public visibility alone cannot establish affiliation. The complete list is still required for discovery and mutations. The OAuth sign-in callback checks identity and the role once, leaving repository discovery to the destination page.
+
+## 29. Reduce database round trips on warm and cold requests
+
+Join session validation and workspace identity in one query. Batch independent reads after authorization with pgx. Sending a batch uses one pool checkout and avoids waiting between statements. Skip the immediate duplicate pipeline read when the initial revision still matches. A reconnect updates sync status even if the latest run is unchanged. During startup read applied migration versions once under the existing advisory lock and retain the final schema compatibility check. Measure identity, GitHub and page data retrieval separately through response timing headers.

@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"fmt"
 	"net/http"
 	"slices"
 	"time"
@@ -23,25 +24,15 @@ func window(r *http.Request) int {
 
 func (p Pipelines) Dashboard(w http.ResponseWriter, r *http.Request) {
 	user := auth.UserFromContext(r.Context())
-	tracked, err := models.NewTrackedRepoStore(p.Store.DB).ListByUser(r.Context(), user.ID)
-	if err != nil {
-		http.Error(w, "Connections unavailable", 503)
-		return
-	}
+	start := time.Now()
 	stats, err := p.Store.Overview(r.Context(), scope(user), window(r))
 	if err != nil {
 		http.Error(w, "Pipeline summary unavailable", 503)
 		return
 	}
-	var services []serviceView
-	if p.Store.OAuth {
-		services, err = p.services(r, 0)
-		if err != nil {
-			http.Error(w, "Service summary unavailable", 503)
-			return
-		}
-	}
-	dashboard(w, r, stats, visibleTracked(user, tracked), services)
+	w.Header().Add("Server-Timing", fmt.Sprintf("overview;dur=%.2f", time.Since(start).Seconds()*1000))
+	services := serviceViews(user, stats.Services, 0)
+	dashboard(w, r, stats, user.Tracked, services)
 }
 
 type environmentReport struct {

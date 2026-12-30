@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -61,6 +62,19 @@ func (db *DB) Migrate(ctx context.Context) error {
 	}
 
 	// embed.FS lists entries by name. Versions are contiguous and zero-padded.
+	// One version lookup on cold start, even if many migrations are embedded.
+	rows, err := tx.Query(ctx, "SELECT version FROM schema_migrations")
+	if err != nil {
+		return fmt.Errorf("read migration versions: %w", err)
+	}
+	versions, err := pgx.CollectRows(rows, pgx.RowTo[int])
+	if err != nil {
+		return fmt.Errorf("decode migration versions: %w", err)
+	}
+	applied := make(map[int]bool, len(versions))
+	for _, v := range versions {
+		applied[v] = true
+	}
 	for _, entry := range entries {
 		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".sql") {
 			continue
@@ -71,12 +85,7 @@ func (db *DB) Migrate(ctx context.Context) error {
 			return fmt.Errorf("parse migration version from %s: %w", entry.Name(), err)
 		}
 
-		var exists bool
-		err = tx.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM schema_migrations WHERE version = $1)", version).Scan(&exists)
-		if err != nil {
-			return fmt.Errorf("check migration %d: %w", version, err)
-		}
-		if exists {
+		if applied[version] {
 			continue
 		}
 

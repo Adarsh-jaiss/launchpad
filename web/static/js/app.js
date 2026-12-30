@@ -127,7 +127,8 @@ function setupFeed() {
     pendingRefresh = false;
     const state = document.getElementById("feed-state");
     if (!state || !window.htmx || !window.EventSource) return;
-    feed = new EventSource("/api/v1/events");
+    const since = state.dataset.revision;
+    feed = new EventSource("/api/v1/events" + (since ? "?since=" + encodeURIComponent(since) : ""));
     feed.onopen = () => { state.textContent = "Connected"; };
     feed.onerror = () => { state.textContent = "Updates paused · refresh to reconnect"; };
     feed.addEventListener("refresh", updateFeed);

@@ -17,6 +17,7 @@ type Store struct {
 	DB    interface {
 		database.Pool
 		Begin(context.Context) (pgx.Tx, error)
+		SendBatch(context.Context, *pgx.Batch) pgx.BatchResults
 	}
 	Org                   string
 	OrgID, InstallationID int64

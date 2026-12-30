@@ -181,14 +181,7 @@ func (s Store) WorkflowOptions(ctx context.Context, repo int64) ([]WorkflowChoic
 	return pgx.CollectRows(rows, pgx.RowToStructByPos[WorkflowChoice])
 }
 
-// Services returns the latest deployment per environment, or the last 30 per
-// environment for a single service. Repository permissions always constrain it.
-func (s Store) Services(ctx context.Context, ids []int64, id int64) ([]ServiceRecord, error) {
-	limit := 1
-	if id > 0 {
-		limit = 30
-	}
-	rows, err := s.DB.Query(ctx, `SELECT s.id,s.repo_id,s.revision,s.archived,s.slug,s.name,s.team,s.description,s.directory,s.dashboard_url,
+const serviceQuery = `SELECT s.id,s.repo_id,s.revision,s.archived,s.slug,s.name,s.team,s.description,s.directory,s.dashboard_url,
       coalesce(s.workflow_id,0),coalesce(w.name,''),coalesce(w.state,''),coalesce(run.state,''),
       coalesce(e.id,0),coalesce(e.name,''),e.synced_at,coalesce(e.sync_failure,''),
       coalesce(d.deployment_id,0),coalesce(d.sha,''),coalesce(d.git_ref,''),coalesce(d.actor,''),coalesce(d.state,''),coalesce(d.created_at,'epoch'),d.reported_at
@@ -200,10 +193,34 @@ func (s Store) Services(ctx context.Context, ids []int64, id int64) ([]ServiceRe
     LEFT JOIN LATERAL (SELECT * FROM github_deployments WHERE environment_id=e.id
         ORDER BY created_at DESC,deployment_id DESC LIMIT $4) d ON true
     WHERE r.organization_id=$1 AND r.installed AND s.repo_id=ANY($2::bigint[]) AND ($3::bigint=0 OR s.id=$3)
-    ORDER BY lower(s.name),s.id,lower(e.name),d.created_at DESC,d.deployment_id DESC`, s.OrgID, ids, id, limit)
+    ORDER BY lower(s.name),s.id,lower(e.name),d.created_at DESC,d.deployment_id DESC`
+
+// Services returns the latest deployment per environment, or the last 30 per
+// environment for a single service. Repository permissions always constrain it.
+func (s Store) Services(ctx context.Context, ids []int64, id int64) ([]ServiceRecord, error) {
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	limit := 1
+	if id > 0 {
+		limit = 30
+	}
+	rows, err := s.DB.Query(ctx, serviceQuery, s.OrgID, ids, id, limit)
 	if err != nil {
 		return nil, err
 	}
+	return collectServices(rows)
+}
+
+func (s Store) queueServices(b *pgx.Batch, ids []int64, dst *[]ServiceRecord) {
+	b.Queue(serviceQuery, s.OrgID, ids, int64(0), 1).Query(func(rows pgx.Rows) error {
+		records, err := collectServices(rows)
+		*dst = records
+		return err
+	})
+}
+
+func collectServices(rows pgx.Rows) ([]ServiceRecord, error) {
 	defer rows.Close()
 	var out []ServiceRecord
 	for rows.Next() {

@@ -134,31 +134,8 @@ func liveRouter(ctx context.Context, cfg *config.Config, db *database.DB, store 
 	sessions := auth.NewSessionStore(db.Pool, cfg.SessionMaxAge)
 	tracked := models.NewTrackedRepoStore(db.Pool)
 	access := auth.Access{OAuth: store.OAuth, DB: db.Pool, Org: store.Org, OrgID: store.OrgID, InstallationID: store.InstallationID, Client: gh.NewClient}
-	resolve := func(ctx context.Context, id int64) (*auth.ContextUser, error) {
-		u, err := users.GetByID(ctx, id)
-		if err != nil {
-			return nil, err
-		}
-		token, err := auth.DecryptToken(u.OAuthToken, cfg.EncryptionKey)
-		if err != nil {
-			return nil, err
-		}
-		role, repos, err := access.Resolve(ctx, id, token)
-		if err != nil {
-			return nil, err
-		}
-		var connected map[int64]bool
-		if store.OAuth {
-			list, err := tracked.ListByUser(ctx, id)
-			if err != nil {
-				return nil, err
-			}
-			connected = make(map[int64]bool, len(list))
-			for _, repo := range list {
-				connected[repo.RepoID] = true
-			}
-		}
-		return &auth.ContextUser{Connected: connected, ID: id, Login: u.Login, Name: u.Name, AvatarURL: u.AvatarURL, OAuthToken: token, Role: role, Repositories: repos}, nil
+	resolve := func(ctx context.Context, sessionID string, connectedOnly bool) (*auth.ContextUser, error) {
+		return access.ResolveSession(ctx, sessionID, cfg.EncryptionKey, connectedOnly)
 	}
 	secure := strings.HasPrefix(cfg.BaseURL, "https://")
 	middleware := auth.NewMiddleware(sessions, cfg.SessionSecret, cfg.EncryptionKey, secure, resolve)
@@ -178,23 +155,26 @@ func liveRouter(ctx context.Context, cfg *config.Config, db *database.DB, store 
 		}
 		mux.Handle(pattern, middleware.RequireAuth(h))
 	}
-	protect("GET /api/v1/me", handlers.Me)
+	workspace := func(path string, h http.HandlerFunc) {
+		mux.Handle("GET "+path, middleware.WorkspaceRead(h))
+	}
+	workspace("/api/v1/me", handlers.Me)
 	protect("POST /api/v1/admin/users/{id}/revoke-sessions", login.RevokeSessions)
 
 	repos := handlers.NewReposHandler(tracked)
 	workflows := handlers.NewWorkflowsHandler()
 	obs := handlers.NewObservabilityHandler()
 	pipelines := handlers.Pipelines{Store: store, Stopping: ctx.Done()}
-	protect("GET /pipelines", pipelines.Page)
-	protect("GET /api/v1/pipelines", pipelines.List)
-	protect("GET /api/v1/events", pipelines.Events)
-	protect("GET /dashboard", pipelines.Dashboard)
-	protect("GET /activity", pipelines.Activity)
+	workspace("/pipelines", pipelines.Page)
+	workspace("/api/v1/pipelines", pipelines.List)
+	workspace("/api/v1/events", pipelines.Events)
+	workspace("/dashboard", pipelines.Dashboard)
+	workspace("/activity", pipelines.Activity)
 	protect("GET /api/v1/repositories", repos.List)
 	protect("GET /api/v1/repositories/{id}", repos.Detail)
 	protect("GET /repos", repos.ReposPage)
 	protect("GET /repos/search", repos.ReposPage)
-	protect("GET /sidebar/repos", repos.SidebarRepos)
+	workspace("/sidebar/repos", repos.SidebarRepos)
 	// Only these scoped paths may reach a repository. No legacy environment or dispatch routes.
 	protect("GET /repos/{owner}/{name}", auth.RequireRepository(repos.RepoDetail))
 	protect("POST /repos/{owner}/{name}/track", auth.RequireRepository(repos.TrackRepo))
@@ -211,24 +191,24 @@ func liveRouter(ctx context.Context, cfg *config.Config, db *database.DB, store 
 	}
 	if store.OAuth {
 		h := handlers.Actions{Service: control.Service{DB: db.Pool, Key: cfg.EncryptionKey, Client: gh.NewClient}}
-		protect("GET /services", pipelines.Services)
-		protect("GET /services/new", pipelines.NewService)
-		protect("GET /services/{id}", pipelines.Services)
+		workspace("/services", pipelines.Services)
+		workspace("/services/new", pipelines.NewService)
+		workspace("/services/{id}", pipelines.Services)
 		protect("POST /repos/{owner}/{name}/services", connected(pipelines.SaveService))
-		protect("GET /deployments", h.Deployments)
-		protect("GET /deployments/kit.zip", handlers.DownloadKit)
+		workspace("/deployments", h.Deployments)
+		workspace("/deployments/kit.zip", handlers.DownloadKit)
 		protect("POST /repos/{owner}/{name}/cloudflare", connected(h.Connect))
 		protect("POST /repos/{owner}/{name}/cloudflare/check", connected(h.CheckDeployment))
-		protect("GET /repos/{owner}/{name}/actions", connected(h.Page))
+		workspace("/repos/{owner}/{name}/actions", connected(h.Page))
 		protect("POST /api/v1/repos/{owner}/{name}/actions/{workflow}/policy", connected(h.Mutate))
 		protect("POST /api/v1/repos/{owner}/{name}/actions/{workflow}", connected(h.Mutate))
-		protect("GET /api/v1/repos/{owner}/{name}/requests/{request}", connected(h.Status))
+		workspace("/api/v1/repos/{owner}/{name}/requests/{request}", connected(h.Status))
 	}
-	protect("GET /repos/{owner}/{name}/runs", connected(workflows.ListWorkflowRuns))
-	protect("GET /repos/{owner}/{name}/runs/{runID}/jobs", connected(workflows.GetRunJobs))
-	protect("GET /repos/{owner}/{name}/jobs/{jobID}/log", connected(workflows.GetJobLog))
-	protect("GET /repos/{owner}/{name}/observability", connected(obs.RepoObservabilityPage))
-	protect("GET /repos/{owner}/{name}/observability/history", connected(obs.ObservabilityHistory))
+	workspace("/repos/{owner}/{name}/runs", connected(workflows.ListWorkflowRuns))
+	workspace("/repos/{owner}/{name}/runs/{runID}/jobs", connected(workflows.GetRunJobs))
+	workspace("/repos/{owner}/{name}/jobs/{jobID}/log", connected(workflows.GetJobLog))
+	workspace("/repos/{owner}/{name}/observability", connected(obs.RepoObservabilityPage))
+	workspace("/repos/{owner}/{name}/observability/history", connected(obs.ObservabilityHistory))
 	return mux
 }
 

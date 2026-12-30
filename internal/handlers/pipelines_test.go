@@ -13,6 +13,7 @@ import (
 	"github.com/adarsh-jaiss/launchpad/internal/monitor"
 	"github.com/adarsh-jaiss/launchpad/internal/tmpl"
 	"github.com/adarsh-jaiss/launchpad/web"
+	"github.com/pashagolub/pgxmock/v4"
 )
 
 func TestPipelineRendering(t *testing.T) {
@@ -27,7 +28,7 @@ func TestPipelineRendering(t *testing.T) {
 	before := renderer
 	SetRenderer(view)
 	t.Cleanup(func() { SetRenderer(before) })
-	page := monitor.Snapshot{Stale: true, Next: "5000.8.2", Runs: []monitor.Run{{ID: 8, Attempt: 2, Repo: "web", Title: "<script>alert(1)</script>", Status: "completed", Conclusion: "failure", Created: time.Now()}}}
+	page := monitor.Snapshot{Revision: time.UnixMicro(510), Stale: true, Next: "5000.8.2", Runs: []monitor.Run{{ID: 8, Attempt: 2, Repo: "web", Title: "<script>alert(1)</script>", Status: "completed", Conclusion: "failure", Created: time.Now()}}}
 	handler := auth.DevPreviewAuth(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		auth.UserFromContext(r.Context()).Repositories = []gh.Repo{{ID: 7, Owner: "acme", Name: "web"}}
 		renderPipelines(w, r, page, "acme", false)
@@ -42,6 +43,9 @@ func TestPipelineRendering(t *testing.T) {
 		body := w.Body.String()
 		if strings.Contains(body, "<script>alert") || strings.Contains(body, "dev-preview-token") || strings.Contains(body, "ZgotmplZ") {
 			t.Error("unsafe pipeline rendering")
+		}
+		if strings.Contains(body, `data-revision="510"`) == partial {
+			t.Error("feed revision missing or repeated in partial")
 		}
 		if strings.Contains(body, "<form") == partial {
 			t.Errorf("unexpected partial mode for %t", partial)
@@ -65,5 +69,43 @@ func TestPipelineScopeBeforeQuery(t *testing.T) {
 	handler.ServeHTTP(w, httptest.NewRequest("GET", "/api/v1/pipelines?repository_id=9", nil))
 	if w.Code != 403 {
 		t.Fatalf("inaccessible repository returned %d", w.Code)
+	}
+}
+
+type streamRecorder struct{ *httptest.ResponseRecorder }
+
+func (streamRecorder) SetWriteDeadline(time.Time) error { return nil }
+
+func TestFeedInitialRefresh(t *testing.T) {
+	db, err := pgxmock.NewPool()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	stop := make(chan struct{})
+	close(stop)
+	p := Pipelines{Store: monitor.Store{DB: db, OrgID: 1}, Stopping: stop}
+	h := auth.DevPreviewAuth(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		auth.UserFromContext(r.Context()).Repositories = []gh.Repo{{ID: 7}}
+		p.Events(w, r)
+	}))
+	for _, test := range []struct {
+		since, last string
+		refresh     bool
+	}{
+		{"510", "", false}, {"509", "", true}, {"510", "connected", true}, {"bad", "", true},
+	} {
+		db.ExpectQuery("SELECT coalesce.*changed_at").WithArgs(int64(1), []int64{7}).WillReturnRows(db.NewRows([]string{"revision"}).AddRow(time.UnixMicro(510)))
+		r := httptest.NewRequest("GET", "/api/v1/events?since="+test.since, nil)
+		r.Header.Set("Last-Event-ID", test.last)
+		w := streamRecorder{httptest.NewRecorder()}
+		h.ServeHTTP(w, r)
+		text := w.Body.String()
+		if !strings.Contains(text, "id: connected") || strings.Contains(text, "event: refresh") != test.refresh {
+			t.Fatalf("wrong initial event for %+v: %s", test, text)
+		}
+	}
+	if err := db.ExpectationsWereMet(); err != nil {
+		t.Fatal(err)
 	}
 }

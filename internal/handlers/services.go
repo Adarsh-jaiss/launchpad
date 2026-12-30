@@ -40,6 +40,10 @@ func (p Pipelines) services(r *http.Request, id int64) ([]serviceView, error) {
 			return nil, err
 		}
 	}
+	return serviceViews(u, records, id), nil
+}
+
+func serviceViews(u *auth.ContextUser, records []monitor.ServiceRecord, id int64) []serviceView {
 	repos := map[int64]gh.Repo{}
 	for _, repo := range serviceRepos(u) {
 		repos[repo.ID] = repo
@@ -51,7 +55,7 @@ func (p Pipelines) services(r *http.Request, id int64) ([]serviceView, error) {
 			out = append(out, serviceView{v, repo, u.Preview || monitor.CanManageService(u, repo)})
 		}
 	}
-	return out, nil
+	return out
 }
 
 func (p Pipelines) Services(w http.ResponseWriter, r *http.Request) {

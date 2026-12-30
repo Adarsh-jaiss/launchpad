@@ -65,16 +65,18 @@ func TestAccess(t *testing.T) {
 				return &http.Response{Header: h, StatusCode: code, Body: io.NopCloser(strings.NewReader(body)), Request: r}, nil
 			})})
 			a := Access{DB: mock, Org: "acme", OrgID: 1, InstallationID: 5, Client: func(context.Context, string) *github.Client { return client }}
-			roleName, repos, err := a.Resolve(t.Context(), 4, "token")
+			err = a.AuthorizeLogin(t.Context(), 4, "token")
 			if tc.denied {
-				if !errors.Is(err, ErrDenied) || len(repos) > 0 {
-					t.Fatalf("expected denial, got %v %v", repos, err)
+				if !errors.Is(err, ErrDenied) {
+					t.Fatalf("expected denial, got %v", err)
 				}
 				if !tc.bound && calls > 0 {
 					t.Error("called GitHub before checking binding")
 				}
-			} else if err != nil || roleName != "viewer" || len(repos) != 1 || repos[0].ID != 10 || calls != 3 {
-				t.Fatalf("invalid scope %v %v", repos, err)
+			} else if err != nil || calls != 3 {
+				t.Fatalf("invalid scope %v", err)
+			} else if repos, err := a.repositories(t.Context(), "token"); err != nil || len(repos) != 1 || repos[0].ID != 10 {
+				t.Fatal("installation included unrelated repositories", err)
 			}
 			if err := mock.ExpectationsWereMet(); err != nil {
 				t.Fatal(err)
@@ -110,7 +112,14 @@ func TestSessionAccessAndLogout(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	m, _ := testMiddleware(t, NewSessionStore(db, 3600), func(_ context.Context, id int64) (*ContextUser, error) { return &ContextUser{ID: id}, nil })
+	store := NewSessionStore(db, 3600)
+	m, _ := testMiddleware(t, store, func(ctx context.Context, key string, _ bool) (*ContextUser, error) {
+		sess, err := store.Get(ctx, key)
+		if err != nil {
+			return nil, ErrSession
+		}
+		return &ContextUser{ID: sess.UserID}, nil
+	})
 	w := httptest.NewRecorder()
 	if err := m.SetSessionCookie(w, "opaque", 3600); err != nil {
 		t.Fatal(err)
@@ -164,12 +173,68 @@ func TestOAuthScopeAcrossOwners(t *testing.T) {
 		return &http.Response{StatusCode: 200, Header: header, Request: r, Body: io.NopCloser(strings.NewReader(body))}, nil
 	})})
 	a := Access{OAuth: true, DB: m, Client: func(context.Context, string) *github.Client { return c }}
-	role, list, err := a.Resolve(t.Context(), 17, "token")
-	if err != nil || role != "admin" || len(list) != 2 || list[0].Push || !list[1].Push || !list[1].Admin {
+	if err := a.AuthorizeLogin(t.Context(), 17, "token"); err != nil {
+		t.Fatal(err)
+	}
+	list, err := a.repositories(t.Context(), "token")
+	if err != nil || len(list) != 2 || list[0].Push || !list[1].Push || !list[1].Admin {
 		t.Fatal(list, err)
 	}
 	u := ContextUser{Repositories: list, Connected: map[int64]bool{3: true, 9: true}}
 	if got := u.PipelineRepos(); len(got) != 1 || got[0].Owner != "org" {
 		t.Fatal(got)
+	}
+}
+
+func TestResolveSessionScope(t *testing.T) {
+	db, err := pgxmock.NewPool()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	key := make([]byte, 32)
+	encrypted, err := EncryptToken("oauth", key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	calls := 0
+	a := Access{DB: db, OAuth: true, Client: func(_ context.Context, token string) *github.Client {
+		if token != "oauth" {
+			t.Fatal("unexpected GitHub credential")
+		}
+		return github.NewClient(&http.Client{Transport: transport(func(r *http.Request) (*http.Response, error) {
+			calls++
+			body := `[{"id":5,"name":"new","full_name":"acme/new","owner":{"login":"acme"}},{"id":7,"name":"old","full_name":"acme/old","owner":{"login":"acme"}}]`
+			if calls == 3 {
+				body = "[]"
+			}
+			return &http.Response{StatusCode: 200, Header: http.Header{}, Request: r, Body: io.NopCloser(strings.NewReader(body))}, nil
+		})})
+	}}
+	for i := range 3 {
+		db.ExpectQuery("SELECT u.id,u.login.*FROM sessions.*JOIN role_bindings.*expires_at>now").WithArgs("session").WillReturnRows(
+			db.NewRows([]string{"id", "login", "name", "avatar", "token", "role", "ids"}).AddRow(int64(4), "dev", "", "", encrypted, "admin", []int64{5, 6}))
+		u, err := a.ResolveSession(t.Context(), "session", key, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if i < 2 && (len(u.Tracked) != 1 || u.Tracked[0].RepoFullName != "acme/new" || !u.Connected[5] || u.Connected[6] || u.Connected[7]) {
+			t.Fatal("incorrect visible repository set")
+		}
+		if i == 2 && (len(u.Tracked) > 0 || len(u.PipelineRepos()) > 0) {
+			t.Fatal("revoked access retained")
+		}
+	}
+	db.ExpectQuery("SELECT u.id").WithArgs("session").WillReturnError(pgx.ErrNoRows)
+	if _, err := a.ResolveSession(t.Context(), "session", key, true); !errors.Is(err, ErrSession) || calls != 3 {
+		t.Fatal("expired session reached GitHub")
+	}
+	db.ExpectQuery("SELECT u.id").WithArgs("session").WillReturnRows(
+		db.NewRows([]string{"id", "login", "name", "avatar", "token", "role", "ids"}).AddRow(int64(4), "dev", "", "", encrypted, "", []int64{5}))
+	if _, err := a.ResolveSession(t.Context(), "session", key, false); !errors.Is(err, ErrDenied) || calls != 3 {
+		t.Fatal("missing role must deny before GitHub")
+	}
+	if err = db.ExpectationsWereMet(); err != nil {
+		t.Fatal(err)
 	}
 }

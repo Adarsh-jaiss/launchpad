@@ -55,6 +55,14 @@ func TestServiceRegistryAndGitHubHistory(t *testing.T) {
 	if other, err := store.Services(ctx, []int64{11}, id); err != nil || len(other) != 0 {
 		t.Fatal("service leaked", err)
 	}
+	summary, err := store.Overview(ctx, []int64{10}, 14)
+	if err != nil || summary.Total != 2 || summary.Passed != 1 || len(summary.Recent) != 2 || len(summary.Services) != 2 {
+		t.Fatalf("batched overview %+v %v", summary, err)
+	}
+	feed, err := store.PipelinePage(ctx, []int64{10}, Filter{}, 7, true)
+	if err != nil || len(feed.Runs) != 2 || !feed.Stale || feed.Revision.IsZero() || len(feed.Services) != 2 {
+		t.Fatalf("batched feed %+v %v", feed, err)
+	}
 	for serviceID, want := range map[int64]int64{id: 200, apiID: 201} {
 		page, err := store.Runs(ctx, []int64{10}, Filter{ServiceID: serviceID})
 		if err != nil || len(page.Runs) != 1 || page.Runs[0].ID != want {

@@ -134,7 +134,7 @@ func (h *AuthHandler) Callback(w http.ResponseWriter, r *http.Request) {
 	}
 
 	actor = ghUser.ID
-	if _, _, err = h.access.Resolve(ctx, actor, token.AccessToken); err != nil {
+	if err = h.access.AuthorizeLogin(ctx, actor, token.AccessToken); err != nil {
 		if errors.Is(err, auth.ErrDenied) {
 			http.Error(w, "access denied", http.StatusForbidden)
 		} else {

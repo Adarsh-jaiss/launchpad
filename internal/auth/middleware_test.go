@@ -10,17 +10,17 @@ import (
 	"github.com/gorilla/securecookie"
 )
 
-func testMiddleware(t *testing.T, sessions *SessionStore, getUserFunc func(ctx context.Context, id int64) (*ContextUser, error)) (*Middleware, *securecookie.SecureCookie) {
+func testMiddleware(t *testing.T, sessions *SessionStore, resolve SessionResolver) (*Middleware, *securecookie.SecureCookie) {
 	t.Helper()
 	secret := make([]byte, 32)
 	encKey := make([]byte, 32)
 	sc := securecookie.New(secret, nil)
 	sc.MaxAge(0)
 	m := &Middleware{
-		sessions:     sessions,
-		secureCookie: sc,
-		stateCookie:  securecookie.New(secret, encKey),
-		getUserFunc:  getUserFunc,
+		sessions:       sessions,
+		secureCookie:   sc,
+		stateCookie:    securecookie.New(secret, encKey),
+		resolveSession: resolve,
 	}
 	return m, sc
 }
@@ -145,7 +145,7 @@ func TestNewMiddleware(t *testing.T) {
 	secret := make([]byte, 32)
 	encKey := make([]byte, 32)
 
-	getUserFunc := func(ctx context.Context, id int64) (*ContextUser, error) {
+	getUserFunc := func(context.Context, string, bool) (*ContextUser, error) {
 		return nil, errors.New("not implemented")
 	}
 
