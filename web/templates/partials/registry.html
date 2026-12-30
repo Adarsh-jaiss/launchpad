@@ -1,0 +1,41 @@
+{{define "report-state"}}
+{{if eq . "success"}}<span class="state passed">{{template "icon-passed" .}}Success</span>
+{{else if or (eq . "failure") (eq . "error") (eq . "timed_out")}}<span class="state failed">{{template "icon-failed" .}}{{.}}</span>
+{{else if or (eq . "pending") (eq . "queued") (eq . "in_progress") (eq . "waiting")}}<span class="state running">{{template "icon-clock" .}}{{if eq . "in_progress"}}Running{{else}}{{.}}{{end}}</span>
+{{else}}<span class="state">{{or . "No runs"}}</span>{{end}}
+{{end}}
+
+{{define "service-form"}}
+{{$s := .Service}}
+<form class="pipeline-filters space-y-4" method="post" data-registry {{if .User.Preview}}data-sample{{end}} action="/repos/{{$s.Repo.Owner}}/{{$s.Repo.Name}}/services">
+    {{if $s.ID}}
+    <input type="hidden" name="operation" value="update">
+    <input type="hidden" name="service" value="{{$s.ID}}">
+    <input type="hidden" name="revision" value="{{$s.Revision}}">
+    {{else}}<input type="hidden" name="operation" value="register">{{end}}
+    <div class="registry-fields">
+        <label class="field">Service name<input name="name" placeholder="Payments API" required maxlength="80" value="{{$s.Name}}"></label>
+        <label class="field">Slug<input name="slug" placeholder="payments-api" required maxlength="63" pattern="[a-z]([a-z0-9\-]*[a-z0-9])?" {{if $s.ID}}readonly{{end}} value="{{$s.Slug}}"></label>
+        <label class="field">Owning team<input name="team" required maxlength="80" placeholder="Platform" value="{{$s.Team}}"></label>
+        <label class="field">Directory in repository<input name="directory" required maxlength="180" placeholder="services/payments" value="{{$s.Directory}}"></label>
+    </div>
+    <label class="field">Description<input name="description" maxlength="300" placeholder="What does this service do?" value="{{$s.Description}}"></label>
+    <label class="field">Pipeline to monitor
+        <select name="workflow">
+            <option value="">No workflow linked</option>
+            {{if and $s.WorkflowID (ne $s.WorkflowState "active")}}<option value="{{$s.WorkflowID}}" selected>Unavailable · choose a replacement</option>{{end}}
+            {{range .Options}}<option value="{{.ID}}" {{if eq .ID $s.WorkflowID}}selected{{end}}>{{.Name}} · {{.Path}}</option>{{end}}
+        </select>
+    </label>
+    {{if not .Options}}<p>Workflows appear after the first GitHub sync. You can link one later.</p>{{end}}
+    <label class="field">{{if $s.ID}}Add GitHub environments{{else}}GitHub environments{{end}}
+        <input name="environments" maxlength="1019" placeholder="payments-staging, payments-production">
+    </label>
+    <p>Enter exact GitHub environment names, separated by commas. Each name belongs to one service in this repository and stays reserved after archival. Leave blank for pipeline monitoring only.</p>
+    <label class="field">Observability link<input name="dashboard" type="url" pattern="https://.*" maxlength="500" placeholder="https://monitor.example.com/payments" value="{{$s.DashboardURL}}"></label>
+    <p>Use an HTTPS dashboard link without credentials, query parameters or fragments.</p>
+    <div class="toolbar"><button class="btn btn-primary" type="submit">{{if $s.ID}}Save changes{{else}}Register service{{end}}</button>
+    {{if not $s.ID}}<a href="/services" class="btn btn-ghost">Cancel</a>{{end}}</div>
+    <p role="alert"></p>
+</form>
+{{end}}

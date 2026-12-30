@@ -6,6 +6,7 @@
         <a href="/pipelines" class="sidebar-link {{if eq .ActivePage "pipelines"}}active{{end}}">{{template "icon-pipe" .}}Pipelines</a>
         <a href="/repos" class="sidebar-link {{if eq .ActivePage "repos"}}active{{end}}">{{template "icon-repos" .}}Repositories</a>
         {{if or .User.Preview .User.OAuthMode}}
+        <a href="/services" class="sidebar-link {{if eq .ActivePage "services"}}active{{end}}">{{template "icon-environment" .}}Services</a>
         <a href="/deployments" class="sidebar-link {{if eq .ActivePage "deployments"}}active{{end}}">{{template "icon-cloud" .}}Deployments</a>
         {{end}}
         <a href="/activity" class="sidebar-link {{if eq .ActivePage "activity"}}active{{end}}">{{template "icon-activity" .}}Activity</a>

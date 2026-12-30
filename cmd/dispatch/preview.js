@@ -18,12 +18,17 @@ function renderPreview() {
     }
     for (const e of preview.querySelectorAll("[onchange]")) {
         e.removeAttribute("onchange");
-        e.onchange = () => { location.hash = e.form.getAttribute("action") + "?" + new URLSearchParams(new FormData(e.form)); };
+        e.onchange = () => {
+            const query = new URLSearchParams(new FormData(e.form));
+            if (query.get("repo") === "") query.delete("repo");
+            location.hash = e.form.getAttribute("action") + (query.size ? "?" + query : "");
+        };
     }
     for (const form of preview.querySelectorAll("form[method=get],form[action='/repos']")) {
         form.onsubmit = e => {
             e.preventDefault();
             const q = new FormData(form);
+            const service = form.querySelector("[name=service_id] option:checked");
             const selector = form.getAttribute("action")==="/repos" ? ".repo-card" : ".run-row";
             if (form.closest("dialog")) {
                 const list = new DOMParser().parseFromString(pages["/repos"],"text/html");
@@ -37,7 +42,8 @@ function renderPreview() {
                     const select = form.querySelector('[name="'+key+'"]');
                     if (select?.value) values.push(select.selectedOptions[0].textContent);
                 }
-                item.hidden = !values.every(value=>text.includes(value.toLowerCase()));
+                const mismatch = service?.value && (service.dataset.repository !== item.dataset.repository || service.dataset.workflow !== item.dataset.workflow);
+                item.hidden = mismatch || !values.every(value=>text.includes(value.toLowerCase()));
             }
         };
     }

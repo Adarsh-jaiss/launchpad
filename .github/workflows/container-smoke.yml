@@ -23,6 +23,8 @@ jobs:
           docker compose -f compose.preview.yml up --build -d
           curl -fsS --retry 10 --retry-connrefused http://localhost:8080/ -o /tmp/launchpad.html
           grep -q 'Pipeline activity' /tmp/launchpad.html
+          npm install --prefix "$RUNNER_TEMP/preview" --ignore-scripts --no-audit --no-fund jsdom@26.1.0
+          NODE_PATH="$RUNNER_TEMP/preview/node_modules" node tests/preview.cjs /tmp/launchpad.html
           docker compose -f compose.preview.yml down
       - name: Test application and PostgreSQL with local fixture credentials
         run: |

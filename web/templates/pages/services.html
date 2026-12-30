@@ -1,0 +1,44 @@
+{{define "title"}}Services · Launchpad{{end}}
+{{define "content"}}
+<div class="page-intro">
+    <div><h1>Services</h1><p>Track workflows and deployments for each part of your application.</p></div>
+    {{if .CanCreate}}<a href="/services/new{{if .Selected}}?repo={{.Selected}}{{end}}" class="btn btn-primary">{{template "icon-plus" .}}Register service</a>{{end}}
+</div>
+{{if .Repos}}
+<div class="registry-controls pipeline-filters">
+    <nav class="registry-tabs" aria-label="Service visibility">
+        <a {{if not .Archived}}aria-current="page"{{end}} href="/services{{if .Selected}}?repo={{.Selected}}{{end}}">Active <span>{{.ActiveCount}}</span></a>
+        <a {{if .Archived}}aria-current="page"{{end}} href="/services?archived=1{{if .Selected}}&amp;repo={{.Selected}}{{end}}">Archived <span>{{.ArchivedCount}}</span></a>
+    </nav>
+    <input type="search" aria-label="Filter services" placeholder="Search services or teams" data-registry-search>
+    <form method="get" action="/services">
+        {{if .Archived}}<input type="hidden" name="archived" value="1">{{end}}
+        <select aria-label="Filter by repository" name="repo" onchange="this.form.submit()">
+            <option value="">All repositories</option>
+            {{range .Repos}}<option value="{{.ID}}" {{if eq .ID $.Selected}}selected{{end}}>{{.FullName}}</option>{{end}}
+        </select>
+    </form>
+</div>
+{{end}}
+<section class="panel">
+    {{if .Services}}
+    <div class="registry-row registry-header"><span>Service &amp; repository</span><span>Owner</span><span>Environments</span><span>Latest pipeline</span></div>
+    {{range .Services}}
+    <a class="registry-row" href="/services/{{.ID}}" data-registry-item="{{.Slug}} {{.Directory}}">
+        <div class="flex min-w-0 items-center gap-3"><span class="project-icon">{{template "icon-environment" .}}</span><span class="min-w-0"><strong class="block truncate">{{.Name}}</strong><span class="subtle block truncate">{{.Repo.FullName}}</span></span></div>
+        <span class="truncate">{{.Team}}</span>
+        <span class="registry-tags">{{range .Environments}}<code>{{.Name}}</code>{{else}}<span class="subtle">No environments</span>{{end}}</span>
+        <span>{{if .WorkflowID}}{{template "report-state" .LatestRun}}{{else}}<span class="subtle">Unlinked</span>{{end}}</span>
+        {{template "icon-chevron-right" .}}
+    </a>
+    {{end}}
+    <p class="empty-note" hidden data-registry-empty>No services match your search.</p>
+    {{else}}
+    <div class="welcome"><span class="tile">{{template "icon-environment" .}}</span>
+        {{if .Archived}}<h2>No archived services</h2><p>Archived services keep their deployment history here.</p>
+        {{else if not .Repos}}<h2>Connect a repository</h2><p>Choose a repository before adding services.</p><a href="/repos" class="btn btn-primary">Browse repositories</a>
+        {{else}}<h2>No services registered</h2><p>{{if .CanCreate}}Start with a directory, a team and an optional GitHub workflow.{{else}}A Launchpad and GitHub repository admin can register services here.{{end}}</p>{{end}}
+    </div>
+    {{end}}
+</section>
+{{end}}

@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"net/http"
+	"slices"
 	"time"
 
 	"github.com/adarsh-jaiss/launchpad/internal/auth"
@@ -32,11 +33,47 @@ func (p Pipelines) Dashboard(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Pipeline summary unavailable", 503)
 		return
 	}
-	dashboard(w, r, stats, visibleTracked(user, tracked))
+	var services []serviceView
+	if p.Store.OAuth {
+		services, err = p.services(r, 0)
+		if err != nil {
+			http.Error(w, "Service summary unavailable", 503)
+			return
+		}
+	}
+	dashboard(w, r, stats, visibleTracked(user, tracked), services)
 }
 
-func dashboard(w http.ResponseWriter, r *http.Request, o monitor.Overview, repos []models.TrackedRepo) {
-	renderer.Page(w, "dashboard", map[string]any{"User": auth.UserFromContext(r.Context()), "Repos": repos, "Stats": o, "ActivePage": "dashboard", "Period": len(o.Days)})
+type environmentReport struct {
+	Service     string
+	ServiceID   int64
+	Environment string
+	Stale       bool
+	Deployment  monitor.Deployment
+}
+
+func recentReports(list []serviceView) (int, []environmentReport) {
+	var reports []environmentReport
+	count := 0
+	for _, v := range list {
+		if v.Archived {
+			continue
+		}
+		count++
+		for _, e := range v.Environments {
+			if len(e.History) > 0 {
+				reports = append(reports, environmentReport{Service: v.Name, ServiceID: v.ID, Environment: e.Name, Stale: e.Stale(), Deployment: e.History[0]})
+			}
+		}
+	}
+	slices.SortStableFunc(reports, func(a, b environmentReport) int { return b.Deployment.Created.Compare(a.Deployment.Created) })
+	return count, reports[:min(len(reports), 5)]
+}
+
+func dashboard(w http.ResponseWriter, r *http.Request, o monitor.Overview, repos []models.TrackedRepo, services []serviceView) {
+	count, reports := recentReports(services)
+
+	renderer.Page(w, "dashboard", map[string]any{"User": auth.UserFromContext(r.Context()), "Repos": repos, "Stats": o, "ServiceCount": count, "Reports": reports, "ActivePage": "dashboard", "Period": len(o.Days)})
 }
 
 func (h *DevPreviewHandler) Dashboard(w http.ResponseWriter, r *http.Request) {
@@ -51,14 +88,15 @@ func (h *DevPreviewHandler) Dashboard(w http.ResponseWriter, r *http.Request) {
 	o.Days[len(o.Days)-1].Active = 1
 	o.Summarize()
 	o.Recent = previewRuns()
-	dashboard(w, r, o, mockTrackedRepos)
+	services, _ := (Pipelines{}).services(r, 0)
+	dashboard(w, r, o, mockTrackedRepos, services)
 }
 
 func previewRuns() []monitor.Run {
 	var out []monitor.Run
 	for i, run := range mockWorkflowRuns {
 		repo := mockRepos[[]int{0, 1, 3}[i%3]]
-		out = append(out, monitor.Run{ID: run.ID, Attempt: 1, Owner: repo.Owner, RepoID: repo.ID, Repo: repo.Name, Workflow: run.Name, Number: run.RunNumber, Title: run.DisplayTitle, Branch: run.HeadBranch, Actor: run.Actor, Event: run.Event, Status: run.Status, Conclusion: run.Conclusion, Created: run.CreatedAt})
+		out = append(out, monitor.Run{ID: run.ID, Attempt: 1, Owner: repo.Owner, RepoID: repo.ID, Repo: repo.Name, WorkflowID: map[string]int64{"CI": 1, "Deploy": 2, "Security Scan": 3}[run.Name], Workflow: run.Name, Number: run.RunNumber, Title: run.DisplayTitle, Branch: run.HeadBranch, Actor: run.Actor, Event: run.Event, Status: run.Status, Conclusion: run.Conclusion, Created: run.CreatedAt})
 	}
 	return out
 }

@@ -37,7 +37,7 @@ type Run struct {
 
 // Filter contains validated query parameters. Repository scope comes from the session.
 type Filter struct {
-	RepoID                                  int64
+	RepoID, ServiceID                       int64
 	Search, Status, Actor, Branch, Workflow string
 	From, Until                             *time.Time
 	before                                  *time.Time
@@ -71,7 +71,7 @@ func ParseFilter(q url.Values) (Filter, error) {
 				return f, invalid
 			}
 			f.Status = value
-		case "repository_id":
+		case "repository_id", "service_id":
 			if value == "" {
 				continue
 			}
@@ -79,7 +79,11 @@ func ParseFilter(q url.Values) (Filter, error) {
 			if err != nil || id < 1 {
 				return f, invalid
 			}
-			f.RepoID = id
+			if name == "service_id" {
+				f.ServiceID = id
+			} else {
+				f.RepoID = id
+			}
 		case "from", "to":
 			if value == "" {
 				continue
@@ -143,6 +147,7 @@ func (s Store) Runs(ctx context.Context, ids []int64, f Filter) (Snapshot, error
  FROM workflow_runs w JOIN repositories r ON r.id=w.repository_id
  WHERE r.organization_id=$1 AND r.installed AND r.id=ANY($2::bigint[])
  AND ($3::bigint=0 OR r.id=$3)
+ AND ($16::bigint=0 OR EXISTS (SELECT 1 FROM services s WHERE s.id=$16 AND s.repo_id=w.repository_id AND s.workflow_id=w.workflow_id))
  AND ($4::text='' OR w.status=$4 OR w.conclusion=$4)
  AND ($5::text='' OR w.branch=$5)
  AND ($6::text='' OR lower(w.actor)=lower($6) OR lower(w.triggering_actor)=lower($6))
@@ -152,7 +157,7 @@ func (s Store) Runs(ctx context.Context, ids []int64, f Filter) (Snapshot, error
  AND ($10::timestamptz IS NULL OR w.created_at < $10)
  AND ($11::timestamptz IS NULL OR (w.created_at,w.github_run_id,w.attempt)<($11,$12::bigint,$13::int))
  ORDER BY w.created_at DESC,w.github_run_id DESC,w.attempt DESC LIMIT $14`,
-		s.OrgID, ids, f.RepoID, f.Status, f.Branch, f.Actor, f.Workflow, f.Search, f.From, f.Until, f.before, f.runID, f.attempt, limit+1, s.Org)
+		s.OrgID, ids, f.RepoID, f.Status, f.Branch, f.Actor, f.Workflow, f.Search, f.From, f.Until, f.before, f.runID, f.attempt, limit+1, s.Org, f.ServiceID)
 	if err != nil {
 		return page, err
 	}

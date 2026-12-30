@@ -13,7 +13,7 @@ export async function smoke(base,send=fetch){
         assert.ok(body.length>0,path);
         if(path==="/login")assert.match(body,/Continue with GitHub/);
     }
-    for(const path of ["/dashboard","/deployments","/activity","/pipelines"]){
+    for(const path of ["/dashboard","/deployments","/services","/services/new","/services/1","/activity","/pipelines"]){
         const res=await get(path);
         assert.equal(res.status,303,path);
         assert.equal(new URL(res.headers.get("location"),url).pathname,"/login");

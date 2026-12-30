@@ -8,7 +8,7 @@
 </div>
 <div class="panel divide-y divide-border-subtle">
     {{range .Page.Runs}}
-    <details class="run-row">
+    <details class="run-row" data-repository="{{.RepoID}}" data-workflow="{{.WorkflowID}}">
         <summary class="cursor-pointer list-none px-4 py-3 hover:bg-surface-hover">
             <span class="badge {{if eq .Conclusion "success"}}bg-status-success-bg text-status-success{{else if or (eq .Conclusion "failure") (eq .Conclusion "timed_out")}}bg-status-failure-bg text-status-failure{{else if eq .Status "in_progress"}}bg-status-running-bg text-status-running{{else}}bg-surface-3 text-text-secondary{{end}}">
                 {{if .Conclusion}}{{.Conclusion}}{{else}}{{.Status}}{{end}}

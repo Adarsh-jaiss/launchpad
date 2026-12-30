@@ -16,6 +16,10 @@ With Go and Tailwind installed, `make ui` also creates a standalone `bin/launchp
 
 See [setup and permission requirements](docs/getting-started.md), [Actions and database rollback](docs/actions.md) and the inactive [staging workflow example](examples/staging-rollback.yml). The existing GitHub App installation mode remains available for read-only monitoring.
 
+## Track a monorepo
+
+Open **Services → Register service** to assign a directory, team, workflow and GitHub environments. Follow the [service guide](docs/services.md) to keep histories separate and filter pipelines.
+
 ## Local preview and tests
 
 Use Go 1.25+ and place the standalone Tailwind v4 CLI at `./tailwindcss`.

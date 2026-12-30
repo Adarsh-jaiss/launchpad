@@ -92,5 +92,11 @@ func (s Store) syncOAuth(ctx context.Context, c *github.Client, id int64, since 
 			return err
 		}
 	}
-	return s.syncRuns(ctx, c, repo, since, time.Now().UTC().Truncate(time.Second))
+	if err := s.syncRuns(ctx, c, repo, since, time.Now().UTC().Truncate(time.Second)); err != nil {
+		return err
+	}
+	if !repo.GetArchived() {
+		s.syncEnvironment(ctx, c, id, repo.GetName())
+	}
+	return nil
 }

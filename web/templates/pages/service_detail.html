@@ -1,0 +1,74 @@
+{{define "title"}}{{.Service.Name}} · Launchpad{{end}}
+{{define "content"}}
+{{$s:=.Service}}
+<div class="page-intro">
+    <div class="min-w-0"><a href="/services{{if $s.Archived}}?archived=1{{end}}" class="text-accent text-sm">← Services</a><h1 class="break-words">{{$s.Name}}</h1>
+    {{if $s.Description}}<p class="break-words">{{$s.Description}}</p>{{end}}</div>
+    <div class="toolbar">
+        {{if $s.Archived}}<span class="state">Archived</span>{{end}}
+        {{if $s.DashboardURL}}<a class="btn btn-outline" href="{{$s.DashboardURL}}" target="_blank" rel="noopener noreferrer">Observability {{template "icon-external" .}}</a>{{end}}
+        {{if $s.WorkflowID}}<a href="/pipelines?service_id={{$s.ID}}" class="btn btn-primary">{{template "icon-pipe" .}}View pipeline</a>{{end}}
+    </div>
+</div>
+<div class="deploy-layout">
+    <div class="space-y-5 min-w-0">
+        <section class="panel form-section">
+            <div class="section-heading"><h2>GitHub deployments</h2><span class="state">Monitoring only</span></div>
+            <p>These are GitHub reports. Runtime health and the active release are unverified. Restore is unavailable for these records.</p>
+            {{if $s.Archived}}<p>Sync stopped when this service was archived.</p>{{end}}
+            {{range $s.Environments}}
+            <article class="env-history">
+                <div class="section-heading"><h2>{{.Name}}</h2>
+                    <span class="subtle">{{if .Failure}}{{.Failure}} · {{end}}{{if .Synced}}{{if .Stale}}Stale · {{end}}Synced {{timeAgo .Synced}}{{else}}Awaiting first sync{{end}}</span>
+                </div>
+                {{range .History}}
+                <details class="report-line">
+                    <summary>
+                        {{template "report-state" .State}}
+                        <span class="min-w-0"><strong class="truncate block">{{.Ref}}</strong><span class="subtle truncate block"><code>{{shortSHA .SHA}}</code> · {{or .Actor "Unknown actor"}}</span></span>
+                        <time title="{{.Created.UTC.Format "2006-01-02 15:04:05 UTC"}}">{{timeAgo .Created}}</time>{{template "icon-chevron-right" .}}
+                    </summary>
+                    <div class="report-meta">
+                        <span>GitHub deployment #{{.ID}} · {{.Created.UTC.Format "2006-01-02 15:04:05 UTC"}}</span>
+                        <a href="https://github.com/{{$s.Repo.FullName}}/commit/{{.SHA}}" rel="noopener" target="_blank" class="text-accent break-all"><code>{{.SHA}}</code> ↗</a>
+                        {{if .Reported}}<span>Status reported {{.Reported.UTC.Format "2006-01-02 15:04:05 UTC"}}</span>{{end}}
+                    </div>
+                </details>
+                {{else}}<p>{{if .Synced}}No GitHub deployments reported for this environment.{{else}}Waiting for GitHub deployment data.{{end}}</p>{{end}}
+            </article>
+            {{else}}<p>No environments linked. {{if and $s.Manage (not $s.Archived)}}Add names in Service settings to start tracking deployments.{{end}}</p>{{end}}
+        </section>
+        {{if $s.Manage}}
+        {{if not $s.Archived}}<details class="panel form-section"><summary class="cursor-pointer font-semibold">Service settings</summary>
+        <div class="mt-5">{{template "service-form" .}}</div></details>{{end}}
+        <details class="panel form-section">
+            <summary class="cursor-pointer font-semibold">{{if $s.Archived}}Reactivate{{else}}Archive{{end}} service</summary>
+            <p>{{if $s.Archived}}Resume monitoring the same repository and environments.{{else}}Stop deployment sync and keep history. Repository workflows and Cloudflare deployments continue independently.{{end}}</p>
+            <form data-registry {{if .User.Preview}}data-sample{{end}} method="post" action="/repos/{{$s.Repo.Owner}}/{{$s.Repo.Name}}/services" class="mt-4">
+                <input type="hidden" name="operation" value="{{if $s.Archived}}reactivate{{else}}archive{{end}}">
+                <input type="hidden" name="service" value="{{$s.ID}}"><input type="hidden" name="revision" value="{{$s.Revision}}">
+                <button class="btn {{if $s.Archived}}btn-primary{{else}}btn-danger{{end}}">{{if $s.Archived}}Reactivate{{else}}Confirm archive{{end}}</button>
+                <p role="alert"></p>
+            </form>
+        </details>
+        {{end}}
+    </div>
+    <aside class="space-y-5">
+        <section class="panel form-section">
+            <h2>Service details</h2>
+            <dl class="registry-info">
+                <dt>Repository</dt><dd><a class="text-accent" href="/repos/{{$s.Repo.FullName}}">{{$s.Repo.FullName}}</a></dd>
+                <dt>Directory</dt><dd><code>{{$s.Directory}}</code></dd>
+                <dt>Owning team</dt><dd>{{$s.Team}}</dd>
+                <dt>Slug</dt><dd><code>{{$s.Slug}}</code></dd>
+            </dl>
+        </section>
+        <section class="panel form-section">
+            <h2>Latest pipeline</h2>
+            {{if $s.WorkflowID}}<p>{{$s.Workflow}} · {{$s.WorkflowState}}</p><div class="mt-3">{{template "report-state" $s.LatestRun}}</div>
+            {{else}}<p>No workflow linked.</p>{{end}}
+            {{if not $s.Archived}}<a class="btn btn-outline mt-4" href="/repos/{{$s.Repo.FullName}}/actions">Repository actions</a>{{end}}
+        </section>
+    </aside>
+</div>
+{{end}}

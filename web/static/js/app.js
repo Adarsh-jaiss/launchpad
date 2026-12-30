@@ -332,3 +332,55 @@ document.addEventListener("submit", async event => {
     } catch { label.textContent = "Connection interrupted. Check GitHub settings before retrying."; }
     finally { submit.disabled = false; }
 });
+
+// Service registration and filtering work in both the live and portable UI.
+document.addEventListener("input", event => {
+    const input = event.target;
+    if (input.matches("[data-registry-search]")) {
+        const query = input.value.toLowerCase().trim();
+        const rows = [...document.querySelectorAll("[data-registry-item]")];
+        for (const row of rows) row.hidden = !(row.textContent+" "+row.dataset.registryItem).toLowerCase().includes(query);
+        const empty = document.querySelector("[data-registry-empty]");
+        if (empty) empty.hidden = rows.some(row => !row.hidden);
+    }
+    if (!input.closest("form[data-registry]")) return;
+    const slug = input.form.elements.slug;
+    if (!slug || slug.readOnly) return;
+    if (input === slug) slug.dataset.edited = slug.value ? "true" : "";
+    if (input.name === "name" && !slug.dataset.edited) {
+        slug.value = input.value.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^[^a-z]+/, "").slice(0,63).replace(/-$/, "");
+    }
+});
+document.addEventListener("submit", async event => {
+    const form = event.target;
+    if (!form.matches("form[data-registry]")) return;
+    event.preventDefault();
+    if (form.dataset.busy) return;
+    const label = form.querySelector("[role=alert]");
+    if (form.hasAttribute("data-sample")) {
+        label.style.color = "var(--color-accent)";
+        const name = form.elements.namedItem("name")?.value || "Service";
+        label.textContent = "Preview only · " + name + " · no changes were saved.";
+        return;
+    }
+    const submit = form.querySelector("button");
+    submit.disabled = true;
+    form.dataset.busy = "1";
+    label.textContent = "";
+    try {
+        const response = await fetch(form.action, {method:"POST", body:new URLSearchParams(new FormData(form)),
+            headers:{"X-Launchpad-Form":"1"}, redirect:"error"});
+        const path = response.headers.get("Location");
+        if (response.status === 204 && /^\/services\/[1-9]\d*$/.test(path)) {
+            location.assign(path);
+            return;
+        }
+        label.textContent = response.headers.get("Content-Type")?.includes("text/plain")
+            ? await response.text() : "Check your connection and sign in again.";
+    } catch {
+        label.textContent = "Unable to confirm the change. Check Services before retrying.";
+    } finally {
+        delete form.dataset.busy;
+        submit.disabled = false;
+    }
+});

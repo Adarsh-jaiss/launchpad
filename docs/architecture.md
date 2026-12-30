@@ -26,6 +26,10 @@ Migration 005 stores versioned `workflow_policies` and `action_requests`. A requ
 
 The request row doubles as the job. A worker takes a due row with `FOR UPDATE SKIP LOCKED`, commits the claim, then performs the GitHub calls. It rechecks a live session, connection generation, local role, GitHub write permission, policy, head and operation eligibility. Migration apply revalidates the exact plan run. The send lease lasts two minutes with a one-minute processing deadline. A stale send becomes `unknown`. Only read checks are repeated. Successful dispatch must yield a run ID. Reruns expect the next attempt. Cancellation observes the original attempt. Checks run about every 20 seconds. See [the operator guide](actions.md) and [failure handling](deployment.md).
 
+## Service and environment history
+
+Migration 007 adds `services`, `service_environments` and `github_deployments`. A service links an optional workflow to a repository and binds distinct GitHub environments. The existing OAuth poller claims one due environment per repository pass. The service list reads only connected repository IDs. Deployment status and workflow conclusion remain separate from runtime health. See [Services](services.md) and decisions 21–22.
+
 ## GitHub App monitoring mode
 
 The alternative installation mode uses read-only reconciliation and a signed webhook worker. It does not register workflow control routes.
@@ -97,12 +101,13 @@ The serial reconciler starts immediately, then waits 15 minutes between passes o
 | Repository | GET /repos/{owner}/{name} with optional suffix /runs, /runs/{runID}/jobs, /jobs/{jobID}/log, /observability or /observability/history. POST and DELETE /track under the repository manage OAuth connections or installation bookmarks. |
 | Admin | POST /api/v1/admin/users/{id}/revoke-sessions with a numeric GitHub ID and matching Origin. |
 | OAuth actions | GET `/repos/{owner}/{name}/actions`, POST `/api/v1/repos/{owner}/{name}/actions/{workflow}` and its `/policy` subpath, GET `/api/v1/repos/{owner}/{name}/requests/{request}`. |
+| OAuth services | GET `/services`, `/services/new`, `/services/{id}` and POST `/repos/{owner}/{name}/services` for admin registration, edits, archive and reactivation. |
 | Cloudflare staging | OAuth GET `/deployments` and `/deployments/kit.zip`, POST `/repos/{owner}/{name}/cloudflare`. Deploy, restore and revoke use the existing action and policy paths. |
 | Disabled | Generic environment, variable and secret editing, export, advanced steps, refs, arbitrary dispatch and deployment report ingestion. |
 
 `GET /api/v1/repositories` and `GET /repos` accept `q`, `visibility` (public, internal or private), `sort` (name or pushed) and `cursor`. Results include up to 30 authorized repositories. Use the last ID returned in `next_cursor` with unchanged filters. Restart the list if its cursor is no longer visible. Repository details use a numeric GitHub ID.
 
-`GET /api/v1/pipelines` and `GET /pipelines` accept `repository_id`, `status`, `branch`, `actor`, `workflow`, `q`, `from`, `to` and `cursor`. Dates use inclusive UTC calendar days. Search covers run ID, SHA, repository, workflow and title. Pages contain up to 30 attempts ordered by creation time, run ID and attempt descending. Send the returned `next_cursor` with unchanged filters. A specific out-of-scope repository returns 403. Malformed or repeated filters return 400.
+`GET /api/v1/pipelines` and `GET /pipelines` accept `repository_id`, `service_id`, `status`, `branch`, `actor`, `workflow`, `q`, `from`, `to` and `cursor`. Dates use inclusive UTC calendar days. Search covers run ID, SHA, repository, workflow and title. Pages contain up to 30 attempts ordered by creation time, run ID and attempt descending. Send the returned `next_cursor` with unchanged filters. A specific out-of-scope repository returns 403. Malformed or repeated filters return 400.
 
 SSE checks the latest change time among authorized repositories every two seconds. A refresh event carries an empty object. The browser refetches a freshly authorized snapshot on change or reconnect, deferring swaps while a run is open. Streams end after 90 seconds. GitHub logs are fetched separately and never streamed through SSE.
 

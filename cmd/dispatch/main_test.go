@@ -18,7 +18,10 @@ func TestPreview(t *testing.T) {
 	router := previewRouter()
 	for path, want := range map[string]string{
 		"/dashboard": "Pipeline activity", "/dashboard?days=30": "chart-column",
-		"/deployments": "Cloudflare Containers", "/activity": "repository.connect",
+		"/services": "Customer portal", "/services?archived=1": "Legacy gateway",
+		"/services/1": "web-production", "/services/2": "api-staging", "/services/new?repo=102": "Register service",
+		"/pipelines?service_id=2": "deploy: staging release",
+		"/deployments":            "Cloudflare Containers", "/activity": "repository.connect",
 		"/pipelines":                   "jobs?attempt=1",
 		"/repos":                       "api-gateway",
 		"/repos/acme-corp/api-gateway": "/runs",
@@ -87,6 +90,7 @@ func TestOAuthRouter(t *testing.T) {
 	}{
 		{"POST", "/api/v1/webhooks/github", 404}, {"POST", "/api/v1/repos/a/b/actions/1", 401},
 		{"POST", "/api/v1/repos/a/b/actions/1/policy", 401}, {"GET", "/api/v1/repos/a/b/requests/1", 401},
+		{"GET", "/services", 303}, {"GET", "/services/1", 303}, {"GET", "/services/new", 303}, {"POST", "/repos/a/b/services", 303},
 		{"GET", "/repos/a/b/actions", 303}, {"POST", "/repos/a/b/dispatch", 404},
 	} {
 		w = httptest.NewRecorder()

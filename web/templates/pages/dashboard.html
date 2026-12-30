@@ -57,6 +57,19 @@
         {{if or .User.Preview .User.OAuthMode}}<a href="/deployments" class="cf-link">{{template "icon-cloud" .}}Cloudflare deployments {{template "icon-chevron-right" .}}</a>{{end}}
     </section>
 </div>
+{{if .ServiceCount}}
+<section class="panel recent mb-5">
+    <div class="section-heading"><h2>Latest GitHub deployments</h2><a href="/services">View services ({{.ServiceCount}}) {{template "icon-chevron-right" .}}</a></div>
+    {{range .Reports}}
+    <a class="recent-row" href="/services/{{.ServiceID}}">
+        <span class="run-title"><strong class="block truncate">{{.Service}}</strong><span class="subtle block truncate">{{.Environment}} · {{or .Deployment.Actor "Unknown actor"}}{{if .Stale}} · Stale{{end}}</span></span>
+        <span class="branch">{{template "icon-branch" .}}<code>{{shortSHA .Deployment.SHA}}</code></span>
+        {{template "report-state" .Deployment.State}}
+        <span class="subtle text-right">{{timeAgo .Deployment.Created}}</span>{{template "icon-chevron-right" .}}
+    </a>
+    {{else}}<p class="empty-note">No deployment reports yet. Link a GitHub environment in Services to track it.</p>{{end}}
+</section>
+{{end}}
 <section class="panel recent">
     <div class="section-heading"><h2>Recent runs</h2><a href="/pipelines">View all runs {{template "icon-chevron-right" .}}</a></div>
     {{range .Stats.Recent}}

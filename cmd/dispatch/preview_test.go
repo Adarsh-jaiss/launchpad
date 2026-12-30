@@ -23,6 +23,9 @@ func TestOfflinePreview(t *testing.T) {
 	mux := previewRouter()
 	pages := map[string]string{}
 	queue := []string{"/dashboard", "/dashboard?days=7", "/dashboard?days=30", "/deployments?repo=102", "/deployments?repo=104"}
+	for _, id := range []string{"101", "102", "103", "104"} {
+		queue = append(queue, "/services?repo="+id, "/services/new?repo="+id, "/services?archived=1&repo="+id)
+	}
 	links := regexp.MustCompile(`(?:href|hx-get)="(/[^"]+)"`)
 	read := func(path string) string {
 		v, err := web.StaticFS.ReadFile("static/" + path)

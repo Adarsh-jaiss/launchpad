@@ -21,7 +21,7 @@
                 <div class="flex items-center gap-3 min-w-0">
                     <button onclick="toggleSidebar()" class="btn-icon md:hidden" aria-label="Toggle menu">{{template "icon-menu" .}}</button>
                     <span class="hidden sm:inline-flex items-center gap-2 subtle">{{template "icon-github" .}} Workspace {{template "icon-chevron-right" .}}</span>
-                    <div class="truncate">{{block "topbar" .}}{{if eq .ActivePage "dashboard"}}Overview{{else if eq .ActivePage "deployments"}}Deployments{{else if eq .ActivePage "activity"}}Activity{{else}}Repositories{{end}}{{end}}</div>
+                    <div class="truncate">{{block "topbar" .}}{{if eq .ActivePage "dashboard"}}Overview{{else if eq .ActivePage "services"}}Services{{else if eq .ActivePage "deployments"}}Deployments{{else if eq .ActivePage "activity"}}Activity{{else}}Repositories{{end}}{{end}}</div>
                 </div>
                 <div class="flex items-center gap-3">
                     {{if .User.Preview}}<span class="state preview">Preview</span>{{end}}

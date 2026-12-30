@@ -1,0 +1,19 @@
+{{define "title"}}Register service · Launchpad{{end}}
+{{define "content"}}
+<div class="page-intro">
+    <div><a href="/services" class="text-accent text-sm">← Services</a><h1>Register service</h1><p>Connect a directory to its workflow and deployment history.</p></div>
+</div>
+<div class="deploy-layout">
+    <section class="panel form-section space-y-5">
+        <form method="get" action="/services/new" class="pipeline-filters">
+            <label class="field">Connected repository<select name="repo" onchange="this.form.submit()">{{range .Repos}}<option value="{{.ID}}" {{if eq .ID $.Service.Repo.ID}}selected{{end}}>{{.FullName}}</option>{{end}}</select></label>
+        </form>
+        {{template "service-form" .}}
+    </section>
+    <aside class="panel form-section"><h2>What gets connected?</h2>
+        <p>Launchpad follows the selected GitHub workflow by ID. Multiple services can share a workflow. All its runs will appear for each linked service.</p>
+        <p>Use separate environments for services in a monorepo. For example, the web app might use <code>web-staging</code> and the API might use <code>api-staging</code>.</p>
+        <p>Registration only enables monitoring. It grants no deployment or rollback permissions.</p>
+    </aside>
+</div>
+{{end}}

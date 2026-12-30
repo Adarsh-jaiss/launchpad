@@ -30,12 +30,14 @@ var mockRepos = []gh.Repo{
 }
 
 var mockTrackedSet = map[string]bool{
+	"acme-corp/frontend":        true,
 	"acme-corp/api-gateway":     true,
 	"acme-corp/infra-terraform": true,
 	"acme-corp/billing-service": true,
 }
 
 var mockTrackedRepos = []models.TrackedRepo{
+	{ID: 4, UserID: 1, RepoOwner: "acme-corp", RepoName: "frontend", RepoFullName: "acme-corp/frontend", AddedAt: time.Now().Add(-36 * time.Hour)},
 	{ID: 1, UserID: 1, RepoOwner: "acme-corp", RepoName: "api-gateway", RepoFullName: "acme-corp/api-gateway", AddedAt: time.Now().Add(-48 * time.Hour)},
 	{ID: 2, UserID: 1, RepoOwner: "acme-corp", RepoName: "infra-terraform", RepoFullName: "acme-corp/infra-terraform", AddedAt: time.Now().Add(-24 * time.Hour)},
 	{ID: 3, UserID: 1, RepoOwner: "acme-corp", RepoName: "billing-service", RepoFullName: "acme-corp/billing-service", AddedAt: time.Now().Add(-2 * time.Hour)},

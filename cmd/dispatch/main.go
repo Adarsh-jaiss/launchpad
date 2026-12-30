@@ -199,6 +199,10 @@ func liveRouter(ctx context.Context, cfg *config.Config, db *database.DB, store 
 	}
 	if store.OAuth {
 		h := handlers.Actions{Service: control.Service{DB: db.Pool, Key: cfg.EncryptionKey, Client: gh.NewClient}}
+		protect("GET /services", pipelines.Services)
+		protect("GET /services/new", pipelines.NewService)
+		protect("GET /services/{id}", pipelines.Services)
+		protect("POST /repos/{owner}/{name}/services", connected(pipelines.SaveService))
 		protect("GET /deployments", h.Deployments)
 		protect("GET /deployments/kit.zip", handlers.DownloadKit)
 		protect("POST /repos/{owner}/{name}/cloudflare", connected(h.Connect))
@@ -224,6 +228,9 @@ func previewRouter() http.Handler {
 	protect("GET /pipelines", preview.Pipelines)
 	protect("GET /dashboard", preview.Dashboard)
 	protect("GET /activity", handlers.Pipelines{}.Activity)
+	protect("GET /services", handlers.Pipelines{}.Services)
+	protect("GET /services/new", handlers.Pipelines{}.NewService)
+	protect("GET /services/{id}", handlers.Pipelines{}.Services)
 	protect("GET /deployments", handlers.Actions{}.Deployments)
 	protect("GET /deployments/kit.zip", handlers.DownloadKit)
 

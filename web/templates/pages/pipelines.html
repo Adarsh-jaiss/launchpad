@@ -17,6 +17,10 @@
             <option value="">All repositories</option>
             {{range .User.PipelineRepos}}<option value="{{.ID}}" {{if eq ($.Query.Get "repository_id") (printf "%d" .ID)}}selected{{end}}>{{.FullName}}</option>{{end}}
         </select>
+        {{if .Services}}<select aria-label="Service" name="service_id">
+            <option value="">All services</option>
+            {{range .Services}}{{if .WorkflowID}}<option data-repository="{{.RepoID}}" data-workflow="{{.WorkflowID}}" value="{{.ID}}" {{if eq ($.Query.Get "service_id") (printf "%d" .ID)}}selected{{end}}>{{.Name}} · {{.Repo.Name}}{{if .Archived}} (archived){{end}}</option>{{end}}{{end}}
+        </select>{{end}}
         <select aria-label="Status" name="status">
             <option value="">All statuses</option>
             {{range .Statuses}}<option value="{{.}}" {{if eq ($.Query.Get "status") .}}selected{{end}}>{{.}}</option>{{end}}

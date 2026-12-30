@@ -1,6 +1,6 @@
 # Architecture decision record
 
-Entries 1–9 cover the monitoring foundation. Entries 10–12 cover future deployment gates. Entries 13–16 record the OAuth and Actions implementation. Entries 17–20 cover preview and Cloudflare staging. Update a decision and its test evidence in the same change when its assumptions change.
+Entries 1–9 cover the monitoring foundation. Entries 10–12 cover future deployment gates. Entries 13–16 record the OAuth and Actions implementation. Entries 17–20 cover preview and Cloudflare staging. Entries 21–22 cover the service registry. Update a decision and its test evidence in the same change when its assumptions change.
 
 ## 1. Extend the existing application
 
@@ -81,3 +81,11 @@ GitHub success alone cannot establish which version is serving traffic. The work
 ## 20. Scope routing and static data to a release
 
 Use a Worker as the shared entry point with one Durable Object binding per service and a release-specific object name. Keep container files ephemeral. Use release-prefixed R2 objects and short-lived KV entries so successive deployments do not share static cache keys. This requires retaining assets during the rollback window. Application data needs a separate compatibility policy and backup plan. See [Cloudflare staging](cloudflare.md).
+
+## 21. Separate service monitoring from execution rights
+
+Migration 007 stores service identity by numeric repository ID and a stable slug, with revision checks on edits. Admin writes require an active connection, workspace admin role and current GitHub repository admin access. PostgreSQL enforces workflow membership in the same repository. Workflow associations filter all attempts by ID. The path and team are descriptive. Workflow execution still requires its own approval. The audit trigger records actor, action, service and revision in the same transaction.
+
+## 22. Keep GitHub deployment reports separate from observed releases
+
+Each repository and GitHub environment pair belongs to at most one service, including archived services. A shared environment alone cannot reliably identify which monorepo service changed. The OAuth poller leases a due environment, reads a bounded window outside the transaction and applies a complete snapshot under the same lease. A newer reported timestamp and status ID prevent a delayed result from regressing state. Failed checks retain prior data. The registry excludes GitHub payloads, log URLs and target URLs. These reports never update the Cloudflare release table. See [coverage limits](services.md).

@@ -2,10 +2,10 @@ package handlers
 
 import (
 	"net/http"
+	"strconv"
 	"time"
 
 	"github.com/adarsh-jaiss/launchpad/internal/auth"
-	"strconv"
 )
 
 type event struct {
@@ -18,12 +18,12 @@ func (p Pipelines) Activity(w http.ResponseWriter, r *http.Request) {
 	u := auth.UserFromContext(r.Context())
 	var events []event
 	if u.Preview {
-		for i, v := range []string{"actions.dispatch.running", "actions.rerun.succeeded", "workflow.approve", "repository.connect", "sign_in"} {
+		for i, v := range []string{"actions.dispatch.running", "service.register", "actions.rerun.succeeded", "workflow.approve", "repository.connect", "sign_in"} {
 			e := event{Action: v, Outcome: "succeeded", Actor: "preview-user", Created: time.Now().Add(-time.Duration(3+i*12) * time.Minute)}
 			if i == 0 {
 				e.Outcome = "requested"
 			}
-			if i < 4 {
+			if i < 5 {
 				e.Repo = mockTrackedRepos[i%3].RepoFullName
 			}
 			events = append(events, e)
@@ -37,7 +37,7 @@ func (p Pipelines) Activity(w http.ResponseWriter, r *http.Request) {
 		rows, err := p.Store.DB.Query(r.Context(), `SELECT a.action,a.outcome,coalesce(u.login,'System'),split_part(a.target,'/',1),a.created_at
     FROM audit_logs a LEFT JOIN users u ON u.id=a.actor_id
     WHERE (a.actor_id=$1 AND a.action IN ('sign_in','session_removed'))
-    OR ((a.action LIKE 'workflow.%' OR a.action LIKE 'actions.%' OR a.action LIKE 'repository.%')
+    OR ((a.action LIKE 'workflow.%' OR a.action LIKE 'actions.%' OR a.action LIKE 'repository.%' OR a.action LIKE 'service.%')
     AND split_part(a.target,'/',1)=ANY(SELECT unnest($2::bigint[])::text))
     ORDER BY a.id DESC LIMIT 80`, u.ID, ids)
 		if err != nil {

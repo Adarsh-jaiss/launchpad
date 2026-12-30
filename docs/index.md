@@ -2,6 +2,7 @@
 
 Manage GitHub Actions across connected personal and organization repositories. Start with an OAuth App, review CI workflows, monitor jobs, retry failures or run a separately approved staging migration rollback. The optional Cloudflare staging integration routes container services through a Worker.
 
+- [Register services and follow deployment history](services.md)
 - [Deploy and restore on Cloudflare](cloudflare.md)
 
 - [Manage GitHub Actions and staging database rollback](actions.md)
