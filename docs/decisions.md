@@ -97,3 +97,11 @@ The application release ID can stay constant while a different Worker version is
 ## 24. Use one HTTPS origin for self-hosted Launchpad
 
 The Worker route, application base URL, session origin check, OAuth callback and remote verification must refer to the same public hostname. The self-hosted path accepts the custom domain from operator settings. Connected repository inputs cannot set this hostname. Check active zone ownership and conflicting bindings before provisioning. Preserve existing DNS records on a conflict. The hosted verification workflow uses a separate environment, gates deployment on backend and container tests and exposes credentials only during publishing. See [Cloudflare hosting](cloudflare.md).
+
+## 25. Verify the running release independently of publishing
+
+A successful upload can leave a running service even when the publishing machine cannot resolve its hostname. Report the failed verification stage and preserve the release ID so an operator can repeat the read-only check without creating another version. Require an HTTP 200 response, valid identifiers, a true check for every configured service and a match for each requested identifier. Never log raw probe bodies. An explicit edge address is limited to the standalone diagnostic and keeps hostname verification enabled. Deployment and rollback always use ordinary DNS.
+
+## 26. Normalize the GHCR image reference in each job
+
+GitHub preserves owner and repository capitalization. The publish workflow lowercases the entire repository path in both the platform builds and the separate manifest job. BuildKit digest outputs, Docker metadata, manifest sources and inspection all use the resulting reference. The original repository name and GitHub login stay unchanged.

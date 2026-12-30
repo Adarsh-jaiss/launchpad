@@ -58,6 +58,40 @@ export function validateRestore(restore, current){
         && restore.expected!==restore.target,"Invalid rollback");
     check(current?.release===restore.expected && current.version===restore.expected_version,"Current release or Worker version has changed");
 }
+// Only publish identifiers that match the release format. Unexpected response
+// bodies and exception messages may contain sensitive or user-controlled text.
+export async function observeRelease(endpoint,count,expected={},send=fetch){
+    let res;
+    try {
+        res=await send(new URL(endpoint),{redirect:"manual",signal:AbortSignal.timeout(25000)});
+    } catch(err) {
+        const code=err.cause?.code || err.code;
+        if(["ENOTFOUND","EAI_AGAIN","ENODATA"].includes(code))
+            throw new Error("DNS lookup failed ("+code+") for "+new URL(endpoint).hostname);
+        if(/^(?:CERT_|ERR_TLS_|ERR_SSL_|UNABLE_TO_VERIFY_|UNABLE_TO_GET_ISSUER_|DEPTH_ZERO_|SELF_SIGNED_)/.test(code))
+            throw new Error("TLS verification failed for "+new URL(endpoint).hostname);
+        if(err.name==="TimeoutError" || ["ETIMEDOUT","UND_ERR_CONNECT_TIMEOUT"].includes(code))
+            throw new Error("HTTPS probe timed out");
+        if(["EPERM","EACCES"].includes(code))throw new Error("Local network policy denied the HTTPS connection");
+        throw new Error("HTTPS connection failed");
+    }
+    const http="HTTP "+res.status;
+    if(res.status!==200 && res.status!==503){
+        await res.body?.cancel();
+        throw new Error(http+" from the release endpoint");
+    }
+    const data=await res.json().catch(()=>null);
+    check(data && typeof data.release==="string" && uuid.test(data.release)
+        && typeof data.version==="string" && uuid.test(data.version),http+" missing valid release or Worker version metadata");
+    const identity=http+" release "+data.release+" Worker "+data.version;
+    check(!expected.release || data.release===expected.release,identity+" does not match the expected release");
+    check(!expected.version || data.version===expected.version,identity+" does not match the expected Worker version");
+    check(Array.isArray(data.checks) && data.checks.length===count && count>0,identity+" has an invalid service count");
+    const failed=data.checks.flatMap((ok,i)=>ok===true?[]:["Service"+i]);
+    check(!failed.length,identity+" failed readiness for "+failed.join(", "));
+    check(res.ok,identity+" is unavailable");
+    return data;
+}
 export async function deploy(hosting){
     const p=hosting?.project ?? JSON.parse(process.env.LP_PROJECT || readFileSync("cloudflare/project.json","utf8"));
     const domain=hosting?.domain || "";
@@ -65,7 +99,7 @@ export async function deploy(hosting){
     const release=hosting ? randomUUID() : process.env.LP_RELEASE || randomUUID();
     const restore=hosting ? null : JSON.parse(process.env.LP_RESTORE || "null");
     check(uuid.test(release),"Invalid release ID");
-    const dir=mkdtempSync(join(tmpdir(),"launchpad-"));
+    const dir=realpathSync(mkdtempSync(join(tmpdir(),"launchpad-")));
     const token=process.env.CLOUDFLARE_API_TOKEN;
     const checkWorker=process.argv.includes("--check-worker");
     const dry=checkWorker||process.argv.includes("--dry-run");
@@ -81,12 +115,6 @@ export async function deploy(hosting){
         check(res.ok&&data.success,"Cloudflare rejected "+method+" "+path+" ("+res.status+")");
         return data;
     }
-    async function observe(){
-        const res=await fetch(endpoint,{redirect:"error",signal:AbortSignal.timeout(25000)});
-        if(!res.ok)return null;
-        const data=await res.json();
-        return data.checks?.length===p.services.length&&data.checks.every(v=>v===true)&&uuid.test(data.version)?data:null;
-    }
     try {
         if(!dry){
             check(token,"CLOUDFLARE_API_TOKEN required");
@@ -94,7 +122,7 @@ export async function deploy(hosting){
         }
         if(restore){
             check(!dry,"Rollback requires live verification");
-            validateRestore(restore,await observe());
+            validateRestore(restore,await observeRelease(endpoint,p.services.length));
             wrangler("rollback",restore.version,"--name",p.name,"-y","--message","Launchpad restore "+release);
         }else{
             const bucket=p.name+"-assets";
@@ -143,14 +171,20 @@ export async function deploy(hosting){
             wrangler("deploy","--config","wrangler.json","--secrets-file","runtime.json",...(dry?["--dry-run"]:[]));
             if(dry)return;
         }
+        const expected={release:restore?.target||release,version:restore?.version};
+        console.log("Checking",endpoint,"for release",expected.release);
+        let last;
         for(let i=0;i<40;i++){
-            const status=await observe().catch(()=>null);
-            if(status?.release===(restore?.target||release)&&(!restore||status.version===restore.version)){
+            try {
+                const status=await observeRelease(endpoint,p.services.length,expected);
                 console.log("Verified",endpoint,status.version,status.release);return;
+            } catch(err) {
+                if(last!==err.message || (i+1)%10===0)console.warn("Probe",i+1,"of 40:",err.message);
+                last=err.message;
             }
-            await delay(7500);
+            if(i<39)await delay(7500);
         }
-        throw new Error("Cloudflare version or service health unverified");
+        throw new Error("Deployment unverified at "+endpoint+" — "+last);
     }finally{rmSync(dir,{recursive:true,force:true});}
 }
 if(resolve(process.argv[1]||"")===fileURLToPath(import.meta.url))deploy().catch(e=>{console.error(e instanceof SyntaxError?"Invalid configuration JSON":e.message);process.exitCode=1});

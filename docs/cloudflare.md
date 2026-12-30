@@ -32,7 +32,7 @@ Add an optional `LAUNCHPAD_RUNTIME` secret directly to the GitHub environment. I
 
 ## Check a deployed version
 
-For a previously connected repository, use **Connection settings → Download current workflow kit**. Review the changes and update `cloudflare/deploy.mjs` on the protected branch before the next operation. The script now requires the expected Worker version for restores. The original kit fails the exact-content check.
+For a previously connected repository, use **Connection settings → Download current workflow kit**. Review the changes and update `cloudflare/deploy.mjs` on the protected branch before the next operation. The script requires the expected Worker version for restores and reports the last failed probe. An older kit fails the exact-content check.
 
 **Last verified release** shows the recorded release ID, original source SHA, Worker version and observation time. Use **Check now** to compare a fresh probe with these recorded values. Every service check must pass and both the release ID and Worker version must match. The check never rewrites history. After a failure, inspect the Worker before continuing. A later deployment or configuration change can invalidate an earlier check.
 
@@ -75,9 +75,37 @@ The command checks configuration and domain ownership, then runs `make verify-ho
 - `make cloudflare-check` bundles the Worker with a fixture image and has no live provider checks.
 - `make cloudflare-preflight` checks configuration, the domain and required local deployment tools without provisioning.
 - `make cloudflare` runs the deployment and smoke probe directly.
+- `make cloudflare-status` checks the running release and then runs the smoke probe against `launchpad.sixteenlabs.space`. It needs no Cloudflare token or local environment file.
 - `make cloudflare-smoke` checks the public Launchpad hostname without publishing. For a different domain, run `node cloudflare/smoke.mjs https://your-host.example.org`.
 
 For workers.dev hosting, omit `LAUNCHPAD_DOMAIN`, specify `WORKERS_SUBDOMAIN` and use `https://<name>.<subdomain>.workers.dev/auth/github/callback` in GitHub. A custom hostname should be one label directly under the zone.
+
+### When upload succeeds and verification times out
+
+Keep the Wrangler **Current Version ID** and the release ID printed by the deployment script. Check the existing deployment before attempting another upload. Both pins are optional. Without them, the command checks whichever version is currently serving.
+
+```sh
+make cloudflare-status EXPECTED_VERSION="$worker_uuid" EXPECTED_RELEASE="$release_uuid"
+```
+
+Set the shell variables to the actual IDs before running this example. If you only have the Worker version, omit the release argument.
+
+| Probe result | What to check |
+|---|---|
+| DNS lookup failed | Compare local resolution with a public lookup. Check the custom domain binding in Workers and the active zone. |
+| TLS verification failed | Check **SSL/TLS → Edge Certificates** for an active certificate covering this hostname. Keep TLS verification enabled. |
+| HTTP redirect or missing metadata | Check that `/.well-known/launchpad` reaches the intended Worker without a redirect, login challenge or cached error page. |
+| Failed readiness for Service0 | Open **Containers → launchpad-sixteenlabs-service0 → Logs**. Check startup, database connectivity, migrations and the application readiness path. |
+| Release or Worker version mismatch | Compare the live IDs against the deployment log and the active version in Workers. Check for another deploy or rollback. |
+
+If public DNS already lists an A record, you can test that address while local DNS catches up. Use an address returned by a current lookup for this hostname. The example uses a documentation address that must be replaced.
+
+```sh
+dig +short launchpad.sixteenlabs.space A @1.1.1.1
+make cloudflare-status EDGE_IP=192.0.2.7
+```
+
+The edge test keeps the original HTTPS hostname and validates its certificate. It changes no system settings. Success confirms that one edge address serves the app. Rerun `make cloudflare-status` without `EDGE_IP` to verify ordinary hostname resolution. The smoke probe stops at the GitHub redirect. Complete a real sign-in separately.
 
 ### Publish from GitHub Actions
 
