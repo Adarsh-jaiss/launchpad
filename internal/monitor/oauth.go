@@ -96,7 +96,10 @@ func (s Store) syncOAuth(ctx context.Context, c *github.Client, id int64, since 
 		return err
 	}
 	if !repo.GetArchived() {
-		s.syncEnvironment(ctx, c, id, repo.GetName())
+		// An unavailable deployment feed must not invalidate a successful run sync.
+		if err := s.syncEnvironment(ctx, c, id, repo.GetName()); err != nil && ctx.Err() == nil {
+			slog.Warn("could not sync deployment snapshot", "repository_id", id)
+		}
 	}
 	return nil
 }

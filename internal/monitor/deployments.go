@@ -3,7 +3,6 @@ package monitor
 import (
 	"context"
 	"errors"
-	"log/slog"
 	"regexp"
 	"strings"
 	"time"
@@ -56,7 +55,7 @@ func readDeployments(ctx context.Context, c *github.Client, owner, repo, env str
 // Claim one due environment across all users connected to this repo.
 // A failed read leaves the last complete snapshot intact. No transaction
 // spans a GitHub call. This feed never updates Cloudflare restore targets.
-func (s Store) syncEnvironment(ctx context.Context, c *github.Client, repoID int64, repo string) {
+func (s Store) syncEnvironment(ctx context.Context, c *github.Client, repoID int64, repo string) error {
 	var envID int64
 	var env string
 	var lease time.Time
@@ -67,16 +66,15 @@ func (s Store) syncEnvironment(ctx context.Context, c *github.Client, repoID int
         UPDATE service_environments e SET next_sync_at=now()+interval '2 minutes'
         FROM due WHERE e.id=due.id RETURNING e.id,e.name,e.next_sync_at`, repoID).Scan(&envID, &env, &lease)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return
+		return nil
 	}
 	if err != nil {
-		slog.Warn("deployment sync queue unavailable")
-		return
+		return err
 	}
 	pass, cancel := context.WithTimeout(ctx, 25*time.Second)
 	reports, fetchErr := readDeployments(pass, c, s.Org, repo, env)
 	cancel()
-	err = pgx.BeginFunc(ctx, s.DB, func(tx pgx.Tx) error {
+	return pgx.BeginFunc(ctx, s.DB, func(tx pgx.Tx) error {
 		var failure *string
 		delay := 5 * time.Minute
 		if fetchErr != nil {
@@ -108,7 +106,4 @@ func (s Store) syncEnvironment(ctx context.Context, c *github.Client, repoID int
 		}
 		return nil
 	})
-	if err != nil && ctx.Err() == nil {
-		slog.Warn("could not save deployment snapshot")
-	}
 }

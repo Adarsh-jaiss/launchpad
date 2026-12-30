@@ -2,7 +2,7 @@
 CREATE TABLE services (
     id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     repo_id bigint NOT NULL REFERENCES repositories(id),
-    slug text NOT NULL CHECK (slug ` '^[a-z][a-z0-9-]{0,62}$'),
+    slug text NOT NULL CHECK (slug ~ '^[a-z][a-z0-9-]{0,62}$'),
     name text NOT NULL CHECK (length(name) BETWEEN 1 AND 80),
     team text NOT NULL,
     description text NOT NULL,

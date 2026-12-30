@@ -65,7 +65,9 @@ func TestServiceRegistryAndGitHubHistory(t *testing.T) {
 		if _, err = db.Pool.Exec(ctx, `UPDATE service_environments SET next_sync_at=now()-interval '1 hour' WHERE name='web-staging'`); err != nil {
 			t.Fatal(err)
 		}
-		store.syncEnvironment(ctx, deploymentClient(t, "web-staging", "success", 200), 10, "web")
+		if err := store.syncEnvironment(ctx, deploymentClient(t, "web-staging", "success", 200), 10, "web"); err != nil {
+			t.Fatal("sync deployment snapshot", err)
+		}
 	}
 	web.Team = "Design"
 	if _, err = store.SaveService(ctx, u, repo, "update", id, 1, web, nil); err != nil {

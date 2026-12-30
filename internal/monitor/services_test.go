@@ -13,6 +13,7 @@ import (
 	"github.com/adarsh-jaiss/launchpad/internal/auth"
 	gh "github.com/adarsh-jaiss/launchpad/internal/github"
 	"github.com/google/go-github/v60/github"
+	"github.com/jackc/pgx/v5"
 	"github.com/pashagolub/pgxmock/v4"
 )
 
@@ -145,6 +146,16 @@ func TestReadDeploymentReports(t *testing.T) {
 }
 
 func TestDeploymentFailurePreservesHistory(t *testing.T) {
+	t.Run("saved", func(t *testing.T) {
+		testDeploymentFailure(t, nil)
+	})
+	t.Run("commit failure", func(t *testing.T) {
+		testDeploymentFailure(t, errors.New("commit failed"))
+	})
+}
+
+func testDeploymentFailure(t *testing.T, commitErr error) {
+	t.Helper()
 	db, err := pgxmock.NewPool()
 	if err != nil {
 		t.Fatal(err)
@@ -155,8 +166,16 @@ func TestDeploymentFailurePreservesHistory(t *testing.T) {
 	db.ExpectQuery("WITH due AS").WithArgs(int64(10)).WillReturnRows(pgxmock.NewRows([]string{"id", "name", "next_sync_at"}).AddRow(int64(7), "web-staging", lease))
 	db.ExpectBegin()
 	db.ExpectExec("UPDATE service_environments").WithArgs(int64(7), lease, float64(300), pgxmock.AnyArg()).WillReturnResult(pgxmock.NewResult("UPDATE", 1))
-	db.ExpectCommit()
-	s.syncEnvironment(t.Context(), deploymentClient(t, "web-staging", "success", 403), 10, "web")
+	commit := db.ExpectCommit()
+	if commitErr != nil {
+		commit.WillReturnError(commitErr)
+	}
+	// pgx.BeginFunc always defers Rollback, including after a successful Commit.
+	db.ExpectRollback().WillReturnError(pgx.ErrTxClosed)
+	err = s.syncEnvironment(t.Context(), deploymentClient(t, "web-staging", "success", 403), 10, "web")
+	if !errors.Is(err, commitErr) {
+		t.Fatalf("recording GitHub access error returned %v, want %v", err, commitErr)
+	}
 	if err = db.ExpectationsWereMet(); err != nil {
 		t.Fatal(err)
 	}
