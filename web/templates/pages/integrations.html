@@ -1,0 +1,51 @@
+{{define "title"}}Integrations · Launchpad{{end}}
+{{define "topbar"}}Integrations{{end}}
+{{define "content"}}
+<div class="page-intro">
+    <div><h1>Integrations</h1><p>Manage connections for your account.</p></div>
+</div>
+<div class="max-w-3xl space-y-5">
+    <section class="panel form-section">
+        <div class="section-heading"><h2 class="flex items-center gap-2">{{template "icon-github" .}}GitHub</h2>
+            <span class="state passed">{{template "icon-passed" .}}Connected</span>
+        </div>
+        <p>Signed in as <strong>@{{.User.Login}}</strong>. Choose the repositories to include in Pipelines and Rollbacks.</p>
+        <a class="btn btn-outline mt-4" href="/repos">Manage repositories {{template "icon-chevron-right" .}}</a>
+    </section>
+    <section class="panel form-section" id="cloudflare">
+        <div class="section-heading"><h2 class="flex items-center gap-2">{{template "icon-cloud" .}}Cloudflare</h2>
+            {{if .User.CloudflareEnabled}}<span class="state passed">{{template "icon-passed" .}}Connected</span>{{else}}<span class="state">Off</span>{{end}}
+        </div>
+        {{if .User.CloudflareEnabled}}
+        <p>Account <code class="break-all">{{.User.CloudflareAccount}}</code></p>
+        <p>Turning this off removes your access to deployment controls. Existing resources, GitHub secrets and workflows already sent to GitHub stay in place.</p>
+        <form class="toolbar mt-4" method="post" action="/integrations/cloudflare" data-integration>
+            <a class="btn btn-primary" href="/deployments">Open deployments</a>
+            <button class="btn btn-outline" name="operation" value="disable">Turn off Cloudflare</button>
+        </form>
+        {{else if .Setup}}
+        <h3 class="mt-4 font-semibold">Connect your Cloudflare account</h3>
+        {{if .User.Preview}}
+        <p>Try a sample connection. This demo never asks for credentials or deploys resources.</p>
+        {{else}}
+        <p>Use a token scoped to this account that can read its Workers subdomain. We verify access once and save only the account ID. Each repository needs a separate deployment token when you set it up.</p>
+        <a class="text-accent inline-flex items-center gap-1 mt-2" href="https://dash.cloudflare.com/profile/api-tokens" target="_blank" rel="noreferrer">Manage Cloudflare API tokens {{template "icon-external" .}}</a>
+        {{end}}
+        {{if .Invalid}}<p class="text-status-failure" role="alert">Couldn’t verify access. Check the account ID, token permissions and workers.dev subdomain, then try again.</p>{{end}}
+        <form class="pipeline-filters space-y-4 mt-4" method="post" action="/integrations/cloudflare" autocomplete="off" data-integration>
+            {{if not .User.Preview}}
+            <label class="field">Account ID<input name="account" required maxlength="32" pattern="[0-9a-f]{32}" autocapitalize="off" placeholder="32-character account ID"></label>
+            <label class="field">Verification API token<input name="token" type="password" required minlength="20" maxlength="512" autocomplete="new-password"></label>
+            {{end}}
+            <div class="toolbar">
+                <button class="btn btn-primary" name="operation" value="connect">{{if .User.Preview}}Try sample connection{{else}}Verify and connect{{end}}</button>
+                <a href="/integrations" class="btn btn-ghost">Cancel</a>
+            </div>
+        </form>
+        {{else}}
+        <p>Optionally deploy containers behind a Worker and restore verified staging releases. GitHub monitoring and database rollbacks work with this turned off.</p>
+        <a class="btn btn-outline mt-4" href="/integrations?setup=cloudflare">Enable Cloudflare {{template "icon-chevron-right" .}}</a>
+        {{end}}
+    </section>
+</div>
+{{end}}

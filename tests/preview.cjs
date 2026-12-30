@@ -27,6 +27,17 @@ function navigate(path) {
 
 try {
     assert.equal($("main h1")?.textContent,"Overview");
+    assert.equal($("a[href='#/deployments']"),null);
+    assert.ok($("a[href='#/rollbacks']"));
+    navigate("/rollbacks");
+    assert.equal(all("[data-event]").length,3);
+    input("[data-filter-activity]","database apply");
+    assert.equal(all("[data-event]:not([hidden])").length,1);
+    navigate("/rollbacks?repo=101");
+    assert.equal(all("[data-event]").length,1);
+    assert.ok(!$("[data-event]").textContent.includes("frontend"));
+    assert.ok($("a[href='#/repos/acme-corp/api-gateway/actions?workflow=2']"));
+    navigate("/dashboard");
     assert.ok($("a[href='#/services/2']"));
     navigate("/services");
     assert.equal(all("[data-registry-item]").length,4);
@@ -61,6 +72,14 @@ try {
     assert.equal(visible.length,1);
     assert.equal(visible[0].dataset.repository,"102");
     assert.equal(visible[0].dataset.workflow,"2");
+    navigate("/deployments");
+    assert.match($("#main-content").textContent,/Connect your Cloudflare account/);
+    assert.equal($("input[name=token]"),null);
+    navigate("/integrations");
+    assert.ok($("a[href='#/integrations?setup=cloudflare']"));
+    navigate("/integrations?setup=cloudflare");
+    $("[data-integration] button").click();
+    assert.ok($("a[href='#/deployments']"));
     navigate("/deployments?repo=102");
     assert.ok($("#main-content").textContent.includes("Roll back to this release"));
     assert.equal(all(".release-evidence").length,2);
@@ -72,6 +91,11 @@ try {
     assert.equal(all(".service-editor").length,2);
     $("[data-remove-service]").click();
     assert.equal(all(".service-editor").length,1);
+    navigate("/integrations");
+    $("[data-integration] button").click();
+    assert.equal($("a[href='#/deployments']"),null);
+    navigate("/deployments");
+    assert.equal($("[data-add-service]"),null);
     assert.deepEqual(errors,[]);
     console.log("Portable preview navigation, service forms, scope, filters and deployment controls passed");
 } finally {

@@ -1,8 +1,24 @@
 // Navigation adapter for the offline HTML export. Only fixture HTML is rendered.
 const preview = document.getElementById("preview");
+let sampleCloud = false;
 function renderPreview() {
-    const path = location.hash.slice(1) || "/dashboard";
+    let path = location.hash.slice(1) || "/dashboard";
+    if (!sampleCloud && path.startsWith("/deployments")) path = "/integrations?setup=cloudflare";
+    if (path.startsWith("/integrations") && sampleCloud) path = "/integrations?sample=on";
+    else if (path === "/integrations?sample=on") path = "/integrations";
     preview.innerHTML = pages[path] || pages[path.split("?")[0]] || pages["/dashboard"];
+    if (sampleCloud && !preview.querySelector(".nav-main a[href='/deployments']")) {
+        const enabled = new DOMParser().parseFromString(pages["/integrations?sample=on"],"text/html");
+        const link = enabled.querySelector(".nav-main a[href='/deployments']");
+        preview.querySelector(".nav-main a[href='/rollbacks']")?.after(link);
+    }
+    const integration = preview.querySelector("[data-integration]");
+    if (integration) integration.onsubmit = e => {
+        e.preventDefault();
+        sampleCloud = e.submitter?.value === "connect";
+        location.hash = sampleCloud ? "/deployments" : "/integrations";
+        renderPreview();
+    };
     for (let depth=0; depth<2; depth++) {
         for (const section of preview.querySelectorAll("div[hx-get]:not([data-loaded])")) {
             section.dataset.loaded = "true";
@@ -28,6 +44,10 @@ function renderPreview() {
         form.onsubmit = e => {
             e.preventDefault();
             const q = new FormData(form);
+            if (["/rollbacks","/deployments"].includes(form.getAttribute("action"))) {
+                location.hash = form.getAttribute("action") + (q.get("repo") ? "?repo="+q.get("repo") : "");
+                return;
+            }
             const service = form.querySelector("[name=service_id] option:checked");
             const selector = form.getAttribute("action")==="/repos" ? ".repo-card" : ".run-row";
             if (form.closest("dialog")) {

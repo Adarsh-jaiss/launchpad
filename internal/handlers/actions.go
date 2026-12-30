@@ -49,6 +49,10 @@ func (h Actions) Page(w http.ResponseWriter, r *http.Request) {
 	}
 	d, p, err := h.Service.Review(ctx, client, repo, id)
 	if p.Kind == "cloudflare" || d.Cloudflare {
+		if !user.CloudflareEnabled() {
+			http.Redirect(w, r, "/integrations?setup=cloudflare", 303)
+			return
+		}
 		http.Redirect(w, r, fmt.Sprintf("/deployments?repo=%d", repo.ID), 303)
 		return
 	}
@@ -210,6 +214,18 @@ func (h Actions) Status(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "status unavailable", 503)
 		}
 		return
+	}
+	if q.Command.CloudAction() {
+		user := auth.UserFromContext(r.Context())
+		if !user.CloudflareEnabled() {
+			http.NotFound(w, r)
+			return
+		}
+		_, policy, project, err := h.Service.Project(r.Context(), q.RepoID)
+		if err != nil || policy.ID != q.Command.PolicyID || project.Account != user.CloudflareAccount {
+			http.NotFound(w, r)
+			return
+		}
 	}
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(map[string]any{"request_id": q.ID, "state": q.State, "action": q.Command.Action, "detail": q.Detail, "run_id": q.RunID, "attempt": q.Attempt})

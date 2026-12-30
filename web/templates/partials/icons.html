@@ -66,3 +66,5 @@
 {{define "icon-activity"}}<svg class="glyph" viewBox="0 0 24 24"><path d="M2 12h5l3-8 4 16 3-8h5"/></svg>{{end}}
 {{define "icon-calendar"}}<svg class="glyph" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7 3v4m10-4v4M3 10h18"/></svg>{{end}}
 {{define "state-pill"}}{{if eq .Conclusion "success"}}<span class="state passed">{{template "icon-passed" .}}Passed</span>{{else if or (eq .Conclusion "failure") (eq .Conclusion "timed_out") (eq .Conclusion "startup_failure")}}<span class="state failed">{{template "icon-failed" .}}Failed</span>{{else if eq .Status "in_progress"}}<span class="state running">{{template "icon-activity" .}}Running</span>{{else}}<span class="state">{{template "icon-clock" .}}{{or .Conclusion .Status}}</span>{{end}}{{end}}
+{{define "icon-rollback"}}<svg class="glyph" viewBox="0 0 24 24"><path d="M3 4v6h6M3.5 10a9 9 0 1 1 2 8M12 7v5l3 2"/></svg>{{end}}
+{{define "icon-integrations"}}<svg class="glyph" viewBox="0 0 24 24"><path d="m10 13 4-4M7 11l-2 2a4.25 4.25 0 0 0 6 6l3-3M17 13l2-2a4.25 4.25 0 0 0-6-6l-3 3"/></svg>{{end}}

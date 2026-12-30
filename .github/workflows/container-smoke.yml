@@ -2,9 +2,9 @@ name: Container smoke tests
 on:
   workflow_call:
   pull_request:
-    branches: [main]
+    branches: [main, open-source]
   push:
-    branches: [main]
+    branches: [main, open-source]
   workflow_dispatch:
 permissions:
   contents: read

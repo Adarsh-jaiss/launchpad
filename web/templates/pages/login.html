@@ -9,7 +9,7 @@
         <p>Allow cookies for Launchpad and finish within five minutes in this browser window.</p>
         {{else}}
         <h1>Sign in to Launchpad</h1>
-        <p>Monitor pipelines, investigate failures and deploy from your GitHub repositories.</p>
+        <p>Monitor GitHub Actions, investigate failures and review rollbacks across your repositories.</p>
         {{end}}
         <a href="/auth/github" class="btn btn-primary w-full" hx-boost="false">{{template "icon-github" .}} {{if .Retry}}Try again with GitHub{{else}}Continue with GitHub{{end}}</a>
         {{if .OAuth}}<p class="subtle">GitHub’s repo permission grants read and write access to public and private repositories within your permissions. Choosing repositories in Launchpad limits monitoring, but the token keeps its full scope.</p>{{else}}<p class="subtle">Use an account with access to your organization’s GitHub App installation.</p>{{end}}

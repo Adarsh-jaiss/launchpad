@@ -43,7 +43,7 @@
         <div class="mt-5">{{template "service-form" .}}</div></details>{{end}}
         <details class="panel form-section">
             <summary class="cursor-pointer font-semibold">{{if $s.Archived}}Reactivate{{else}}Archive{{end}} service</summary>
-            <p>{{if $s.Archived}}Resume monitoring the same repository and environments.{{else}}Stop deployment sync and keep history. Repository workflows and Cloudflare deployments continue independently.{{end}}</p>
+            <p>{{if $s.Archived}}Resume monitoring the same repository and environments.{{else}}Stop deployment sync and keep history. Repository workflows and deployments continue independently.{{end}}</p>
             <form data-registry {{if .User.Preview}}data-sample{{end}} method="post" action="/repos/{{$s.Repo.Owner}}/{{$s.Repo.Name}}/services" class="mt-4">
                 <input type="hidden" name="operation" value="{{if $s.Archived}}reactivate{{else}}archive{{end}}">
                 <input type="hidden" name="service" value="{{$s.ID}}"><input type="hidden" name="revision" value="{{$s.Revision}}">

@@ -192,6 +192,8 @@ type Command struct {
 	Inputs                                                            map[string]string
 }
 
+func (c Command) CloudAction() bool { return c.Action == "deploy" || c.Action == "restore" }
+
 func (c Command) Validate(d Definition, p Policy) error {
 	if !p.Matches(d) || p.ID != c.PolicyID || c.Head != d.Head {
 		return ErrStale

@@ -36,7 +36,7 @@ func (p Pipelines) Activity(w http.ResponseWriter, r *http.Request) {
 		}
 		rows, err := p.Store.DB.Query(r.Context(), `SELECT a.action,a.outcome,coalesce(u.login,'System'),split_part(a.target,'/',1),a.created_at
     FROM audit_logs a LEFT JOIN users u ON u.id=a.actor_id
-    WHERE (a.actor_id=$1 AND a.action IN ('sign_in','session_removed'))
+    WHERE (a.actor_id=$1 AND a.action IN ('sign_in','session_removed','integration.connect','integration.disconnect'))
     OR ((a.action LIKE 'workflow.%' OR a.action LIKE 'actions.%' OR a.action LIKE 'repository.%' OR a.action LIKE 'service.%')
     AND split_part(a.target,'/',1)=ANY(SELECT unnest($2::bigint[])::text))
     ORDER BY a.id DESC LIMIT 80`, u.ID, ids)

@@ -67,13 +67,53 @@ func saveSecret(ctx context.Context, c *github.Client, repoID int64, token strin
 	return nil
 }
 
+// SetCloudflare verifies a user's account without storing the verification token.
+// A stale page cannot silently replace a more recent connection.
+func (s Service) SetCloudflare(ctx context.Context, u *auth.ContextUser, account, token string) error {
+	if !u.OAuthMode() || u.Preview {
+		return ErrDenied
+	}
+	if account == "" {
+		if !u.CloudflareEnabled() || token != "" {
+			return ErrInvalid
+		}
+	} else {
+		if u.CloudflareEnabled() {
+			return ErrConflict
+		}
+		if !validCloudToken(token) {
+			return ErrAccount
+		}
+		if _, err := s.Edge.Subdomain(ctx, account, token); err != nil {
+			return ErrAccount
+		}
+	}
+	tag, err := s.DB.Exec(ctx, `WITH changed AS (
+ UPDATE users SET cloudflare_account=nullif($2::text,'') WHERE id=$1 AND coalesce(cloudflare_account,'')=$3
+ RETURNING id
+) INSERT INTO audit_logs(actor_id,action,target,outcome)
+ SELECT id, CASE WHEN $2='' THEN 'integration.disconnect' ELSE 'integration.connect' END,
+ 'cloudflare','succeeded' FROM changed`, u.ID, account, u.CloudflareAccount)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() != 1 {
+		return ErrStale
+	}
+	return nil
+}
+
+func validCloudToken(token string) bool {
+	return len(token) >= 20 && len(token) <= 512 && !strings.ContainsAny(token, " \r\n\t")
+}
+
 // Connect verifies the account and installs an encrypted environment secret.
 // No Cloudflare token is retained in the Launchpad database.
 func (s Service) Connect(ctx context.Context, u *auth.ContextUser, r gh.Repo, p cf.Project, token string) error {
-	if u.Role != "admin" || !r.Admin || !u.Connected[r.ID] || r.Archived {
+	if !u.CloudflareEnabled() || u.CloudflareAccount != p.Account || u.Role != "admin" || !r.Admin || !u.Connected[r.ID] || r.Archived {
 		return ErrDenied
 	}
-	if len(token) < 20 || len(token) > 512 || strings.ContainsAny(token, " \r\n\t") {
+	if !validCloudToken(token) {
 		return ErrAccount
 	}
 	if _, _, existing, err := s.Project(ctx, r.ID); err != nil {
@@ -186,11 +226,14 @@ func (s Service) CheckRelease(ctx context.Context, project cf.Project, want Clou
 	return nil
 }
 
-func (s Service) prepareCloud(ctx context.Context, c *github.Client, r gh.Repo, d *Definition, q Request) error {
+func (s Service) prepareCloud(ctx context.Context, c *github.Client, r gh.Repo, d *Definition, q Request, account string) error {
 	cmd := q.Command
 	wf, p, project, err := s.Project(ctx, r.ID)
 	if err != nil {
 		return err
+	}
+	if account == "" || project.Account != account {
+		return ErrDenied
 	}
 	if wf != q.WorkflowID || !p.Ready || p.ID != cmd.PolicyID || !p.Matches(*d) {
 		return ErrStale

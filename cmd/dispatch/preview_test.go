@@ -4,6 +4,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"html"
+	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
@@ -11,6 +12,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/adarsh-jaiss/launchpad/internal/auth"
 	"github.com/adarsh-jaiss/launchpad/web"
 )
 
@@ -22,9 +24,9 @@ func TestOfflinePreview(t *testing.T) {
 	}
 	mux := previewRouter()
 	pages := map[string]string{}
-	queue := []string{"/dashboard", "/dashboard?days=7", "/dashboard?days=30", "/deployments?repo=102", "/deployments?repo=104"}
+	queue := []string{"/dashboard", "/dashboard?days=7", "/dashboard?days=30", "/integrations?sample=on"}
 	for _, id := range []string{"101", "102", "103", "104"} {
-		queue = append(queue, "/services?repo="+id, "/services/new?repo="+id, "/services?archived=1&repo="+id)
+		queue = append(queue, "/services?repo="+id, "/services/new?repo="+id, "/services?archived=1&repo="+id, "/rollbacks?repo="+id, "/deployments?repo="+id)
 	}
 	links := regexp.MustCompile(`(?:href|hx-get)="(/[^"]+)"`)
 	read := func(path string) string {
@@ -42,7 +44,11 @@ func TestOfflinePreview(t *testing.T) {
 			continue
 		}
 		w := httptest.NewRecorder()
-		mux.ServeHTTP(w, httptest.NewRequest("GET", path, nil))
+		req := httptest.NewRequest("GET", path, nil)
+		if strings.HasPrefix(path, "/deployments") || path == "/integrations?sample=on" {
+			req.AddCookie(&http.Cookie{Name: auth.PreviewCloudCookie, Value: "on"})
+		}
+		mux.ServeHTTP(w, req)
 		body := w.Body.String()
 		if w.Code != 200 || strings.Contains(body, "ZgotmplZ") || strings.Contains(body, "dev-preview-token") || strings.Contains(body, "<!DOCTYPE") && !strings.Contains(body, "</html>") {
 			t.Fatalf("preview %s status %d, unsafe or incomplete output", path, w.Code)
@@ -50,7 +56,7 @@ func TestOfflinePreview(t *testing.T) {
 		if path == "/dashboard" && !strings.Contains(body, "chart-column") {
 			t.Fatal("missing activity chart")
 		}
-		if strings.HasPrefix(path, "/deployments") && strings.Contains(body, `<script defer src="https://`) {
+		if (strings.HasPrefix(path, "/deployments") || strings.HasPrefix(path, "/integrations")) && strings.Contains(body, `<script defer src="https://`) {
 			t.Fatal("deployment credential form must use first-party scripts only")
 		}
 		if _, tail, ok := strings.Cut(body, "<body "); ok {
@@ -67,7 +73,9 @@ func TestOfflinePreview(t *testing.T) {
 	}
 	if out := os.Getenv("LAUNCHPAD_PREVIEW_FILE"); out != "" {
 		zip := httptest.NewRecorder()
-		mux.ServeHTTP(zip, httptest.NewRequest("GET", "/deployments/kit.zip", nil))
+		req := httptest.NewRequest("GET", "/deployments/kit.zip", nil)
+		req.AddCookie(&http.Cookie{Name: auth.PreviewCloudCookie, Value: "on"})
+		mux.ServeHTTP(zip, req)
 		if zip.Code != 200 || !strings.HasPrefix(zip.Body.String(), "PK") {
 			t.Fatal("missing workflow kit")
 		}

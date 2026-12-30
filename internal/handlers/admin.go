@@ -12,7 +12,7 @@ import (
 func Me(w http.ResponseWriter, r *http.Request) {
 	u := auth.UserFromContext(r.Context())
 	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(map[string]any{"id": u.ID, "login": u.Login, "role": u.Role, "repository_ids": scope(u)})
+	json.NewEncoder(w).Encode(map[string]any{"id": u.ID, "login": u.Login, "role": u.Role, "repository_ids": scope(u), "cloudflare_enabled": u.CloudflareEnabled()})
 }
 
 // RevokeSessions records the decision and deletion in one statement.

@@ -1,0 +1,56 @@
+{{define "title"}}Rollbacks · Launchpad{{end}}
+{{define "topbar"}}Rollbacks{{end}}
+{{define "content"}}
+<div class="page-intro">
+    <div><h1>Rollbacks</h1><p>Review the latest 100 staging requests made through Launchpad.</p></div>
+    {{if .Repos}}
+    <form action="/rollbacks" method="get" class="pipeline-filters toolbar">
+        <select aria-label="Repository" name="repo" onchange="this.form.submit()">
+            <option value="">All connected repositories</option>
+            {{range .Repos}}<option value="{{.ID}}" {{if eq .ID $.Selected}}selected{{end}}>{{.FullName}}</option>{{end}}
+        </select>
+        <button class="btn btn-outline">Refresh</button>
+    </form>
+    {{end}}
+</div>
+{{if .Repos}}
+<section class="panel form-section mb-5">
+    <div class="section-heading"><h2>Staging database</h2>
+        {{if .Selected}}{{$repo := index .ByID .Selected}}<a class="text-accent" href="/repos/{{$repo.Owner}}/{{$repo.Name}}/actions">Manage Actions {{template "icon-chevron-right" .}}</a>{{end}}
+    </div>
+    <p>A successful plan previews the change. Only an approved apply request runs the migration. Open the GitHub run to check the result and confirm the current database version before starting another rollback.</p>
+</section>
+<section class="panel divide-y divide-border-subtle">
+    <div class="section-heading px-5 py-4"><h2>Request history</h2>
+        {{if .History}}<label class="workspace-search">{{template "icon-search" .}}<input type="search" placeholder="Filter requests" aria-label="Filter requests" data-filter-activity></label>{{end}}
+    </div>
+    {{range .History}}
+    {{$repo := index $.ByID .RepoID}}
+    <article class="p-5 space-y-2" data-event>
+        <div class="flex flex-wrap items-center gap-3">
+            <strong>{{if eq .Action "restore"}}Release restore{{else if eq .Action "plan"}}Database plan{{else}}Database apply{{end}}</strong>
+            <span class="state {{if eq .State "succeeded"}}passed{{else if or (eq .State "queued") (eq .State "accepted") (eq .State "running") (eq .State "sending")}}running{{else}}failed{{end}}">{{.State}}</span>
+            <time class="subtle ml-auto" title="{{.Created.UTC.Format "2006-01-02 15:04:05 UTC"}}">{{timeAgo .Created}}</time>
+        </div>
+        <div class="flex flex-wrap gap-2 items-center">
+            <a class="text-accent" href="/repos/{{$repo.Owner}}/{{$repo.Name}}">{{$repo.FullName}}</a>
+            <code class="break-all">{{.From}} → {{.To}}</code>
+            <span class="subtle">by @{{.Actor}}</span>
+        </div>
+        <p class="break-words">{{.Reason}}</p>
+        {{if .Detail}}<p class="subtle break-words">{{.Detail}}</p>{{end}}
+        <div class="toolbar">
+            {{if eq .Action "restore"}}<a href="/deployments?repo={{.RepoID}}" class="text-accent">Review releases</a>
+            {{else}}<a class="text-accent" href="/repos/{{$repo.Owner}}/{{$repo.Name}}/actions?workflow={{.WorkflowID}}">Review workflow</a>{{end}}
+            {{if .RunID}}<a class="text-accent" href="https://github.com/{{$repo.Owner}}/{{$repo.Name}}/actions/runs/{{.RunID}}{{if .Attempt}}/attempts/{{.Attempt}}{{end}}" target="_blank" rel="noreferrer">Run {{.RunID}} ↗</a>{{end}}
+        </div>
+    </article>
+    {{else}}
+    <div class="empty-note"><strong>No rollback requests yet</strong><p>Open a connected repository and choose Manage Actions to review its staging rollback workflow.</p><a class="btn btn-outline mt-3" href="/repos">View repositories</a></div>
+    {{end}}
+    <p class="empty-note" data-empty-events hidden>No matching requests.</p>
+</section>
+{{else}}
+<section class="panel welcome"><span class="tile">{{template "icon-rollback" .}}</span><h2>Connect your first repository</h2><p>Review staging rollback plans and results across your GitHub repositories.</p><a href="/repos" class="btn btn-primary">Browse repositories</a></section>
+{{end}}
+{{end}}

@@ -18,7 +18,7 @@
 <section class="panel welcome">
     <span class="tile">{{template "icon-github" .}}</span>
     <h2>Connect your first repository</h2>
-    <p>Choose a repository to see GitHub Actions runs, inspect failed jobs and set up a Cloudflare deployment.</p>
+    <p>Choose a repository to monitor GitHub Actions, inspect failed jobs and review rollback history.</p>
     <a href="/repos" class="btn btn-primary">Browse GitHub repositories {{template "icon-chevron-right" .}}</a>
 </section>
 {{else}}
@@ -54,7 +54,7 @@
             {{template "icon-chevron-right" .}}
         </a>
         {{end}}{{else}}<p class="empty-note">Connect a repository to pin it here.</p>{{end}}
-        {{if or .User.Preview .User.OAuthMode}}<a href="/deployments" class="cf-link">{{template "icon-cloud" .}}Cloudflare deployments {{template "icon-chevron-right" .}}</a>{{end}}
+        {{if or .User.Preview .User.OAuthMode}}<a href="/rollbacks" class="cf-link">{{template "icon-rollback" .}}Review rollbacks {{template "icon-chevron-right" .}}</a>{{end}}
     </section>
 </div>
 {{if .ServiceCount}}

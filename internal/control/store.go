@@ -46,7 +46,8 @@ func (s Service) ChangePolicy(ctx context.Context, u *auth.ContextUser, r gh.Rep
 		}
 		tag, err := s.DB.Exec(ctx, `UPDATE workflow_policies SET revoked_by=$1,revoked_at=now()
   WHERE id=$2 AND repo_id=$3 AND workflow_id=$4 AND revoked_at IS NULL
- AND (kind!='cloudflare' OR NOT EXISTS(SELECT FROM action_requests WHERE policy_id=$2 AND state IN ('queued','sending','accepted','running','unknown')))`, u.ID, previous, r.ID, wf)
+ AND (kind!='cloudflare' OR (project->>'account'=$5 AND $5<>'' AND NOT EXISTS(
+ SELECT FROM action_requests WHERE policy_id=$2 AND state IN ('queued','sending','accepted','running','unknown'))))`, u.ID, previous, r.ID, wf, u.CloudflareAccount)
 		if err == nil && tag.RowsAffected() != 1 {
 			return ErrStale
 		}
@@ -95,7 +96,7 @@ func (s Service) Status(ctx context.Context, repo int64, id string) (Request, er
 }
 
 func (s Service) History(ctx context.Context, repo, wf int64) ([]Request, error) {
-	rows, err := s.DB.Query(ctx, "SELECT "+fields+" FROM action_requests a WHERE repo_id=$1 AND workflow_id=$2 ORDER BY created_at DESC LIMIT 20", repo, wf)
+	rows, err := s.DB.Query(ctx, "SELECT "+fields+" FROM action_requests a WHERE repo_id=$1 AND workflow_id=$2 AND action NOT IN ('deploy','restore') ORDER BY created_at DESC LIMIT 20", repo, wf)
 	if err != nil {
 		return nil, err
 	}
@@ -146,6 +147,9 @@ func (s Service) replay(ctx context.Context, q Request, key string) (Request, er
 // submissions race only on unique indexes, never on an in-memory lock.
 func (s Service) Submit(ctx context.Context, u *auth.ContextUser, r gh.Repo, wf int64, cmd Command, key string) (Request, error) {
 	q := Request{Actor: u.ID, RepoID: r.ID, WorkflowID: wf, Command: cmd}
+	if cmd.CloudAction() && !u.CloudflareEnabled() {
+		return q, ErrDenied
+	}
 	if !u.Connected[r.ID] || !r.Push || r.Archived || u.Role == "viewer" {
 		return q, ErrDenied
 	}
@@ -163,7 +167,7 @@ func (s Service) Submit(ctx context.Context, u *auth.ContextUser, r gh.Repo, wf 
 		return q, err
 	}
 	client := s.Client(ctx, u.OAuthToken)
-	if _, _, err = s.preflight(ctx, client, r, u.Role, q); err != nil {
+	if _, _, err = s.preflight(ctx, client, r, u.Role, u.CloudflareAccount, q); err != nil {
 		return q, err
 	}
 	var plan any
@@ -187,13 +191,13 @@ func (s Service) Submit(ctx context.Context, u *auth.ContextUser, r gh.Repo, wf 
 	return q, err
 }
 
-func (s Service) preflight(ctx context.Context, c *github.Client, r gh.Repo, role string, q Request) (Definition, int64, error) {
+func (s Service) preflight(ctx context.Context, c *github.Client, r gh.Repo, role, account string, q Request) (Definition, int64, error) {
 	var d Definition
 	p, err := s.policy(ctx, r.ID, q.WorkflowID)
 	if err != nil {
 		return d, 0, err
 	}
-	if !CanRun(role, p.Kind, r) {
+	if !CanRun(role, p.Kind, r) || (p.Kind == "cloudflare" && account == "") {
 		return d, 0, ErrDenied
 	}
 	d, err = Inspect(ctx, c, r, q.WorkflowID)
@@ -205,7 +209,7 @@ func (s Service) preflight(ctx context.Context, c *github.Client, r gh.Repo, rol
 		return d, 0, err
 	}
 	if p.Kind == "cloudflare" {
-		err = s.prepareCloud(ctx, c, r, &d, q)
+		err = s.prepareCloud(ctx, c, r, &d, q, account)
 		return d, 0, err
 	}
 	if cmd.Action == "apply" {

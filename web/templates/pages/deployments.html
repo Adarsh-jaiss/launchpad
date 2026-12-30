@@ -13,7 +13,9 @@
             <label class="field">Repository<select name="repo" onchange="this.form.submit()">{{range .Repos}}<option value="{{.ID}}" {{if eq $.Repo.ID .ID}}selected{{end}}>{{.FullName}}</option>{{end}}</select></label>
         </form>
     </section>
-    {{if .Project.Name}}
+    {{if .OtherAccount}}
+    <section class="panel form-section"><h2>Different Cloudflare account</h2><p>This repository is already configured under a different account. Choose another repository or switch accounts in <a class="text-accent" href="/integrations">Integrations</a>.</p></section>
+    {{else if .Project.Name}}
     <section class="panel form-section space-y-5">
         <div class="section-heading"><h2>{{.Project.Name}}</h2>{{if .Policy.Ready}}<span class="state passed">{{template "icon-passed" .}}Connected</span>{{else}}<span class="state failed">Incomplete · disconnect to retry</span>{{end}}</div>
         <p class="subtle break-all">{{.Project.Name}}.{{.Project.Subdomain}}.workers.dev</p>
@@ -86,10 +88,10 @@
     </section>
     <form class="pipeline-filters space-y-5" data-cloud method="post" action="/repos/{{.Repo.Owner}}/{{.Repo.Name}}/cloudflare" autocomplete="off" {{if .User.Preview}}data-sample{{end}}>
         <section class="panel form-section space-y-4">
-            <h2>2. Connect Cloudflare</h2>
+            <h2>2. Authorize this repository</h2>
             {{if .User.Preview}}<p>Sample configuration only. Choose acme-corp/frontend to explore deployments and rollback.</p>
-            {{else}}<label class="field">Account ID<input required name="account" pattern="[0-9a-f]{32}" placeholder="32-character Cloudflare account ID" autocapitalize="off"></label>
-            <label class="field">Cloudflare API token<input type="password" name="token" required autocomplete="new-password" placeholder="Scoped token for staging"></label>
+            {{else}}<label class="field">Connected account<input readonly name="account" value="{{.User.CloudflareAccount}}"></label>
+            <label class="field">Repository deployment token<input type="password" name="token" required autocomplete="new-password" placeholder="Scoped token for staging"></label>
             <p>Launchpad verifies your account and saves the encrypted token as <code>LAUNCHPAD_CF_TOKEN</code> in this repository’s GitHub environment. An existing secret with that name will be replaced.</p>
             {{end}}
             <label class="field">Project name<input name="project" required maxlength="24" pattern="[a-z][a-z0-9\-]{1,22}[a-z0-9]" value="{{.Slug}}"></label>

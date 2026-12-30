@@ -33,7 +33,8 @@ func TestPreview(t *testing.T) {
 		"/services": "Customer portal", "/services?archived=1": "Legacy gateway",
 		"/services/1": "web-production", "/services/2": "api-staging", "/services/new?repo=102": "Register service",
 		"/pipelines?service_id=2": "deploy: staging release",
-		"/deployments":            "Cloudflare Containers", "/activity": "repository.connect",
+		"/rollbacks":              "Database plan", "/rollbacks?repo=102": "Database apply",
+		"/integrations": "Enable Cloudflare", "/activity": "repository.connect",
 		"/pipelines":                   "jobs?attempt=1",
 		"/repos":                       "api-gateway",
 		"/repos/acme-corp/api-gateway": "/runs",
@@ -103,6 +104,7 @@ func TestOAuthRouter(t *testing.T) {
 		{"POST", "/api/v1/webhooks/github", 404}, {"POST", "/api/v1/repos/a/b/actions/1", 401},
 		{"POST", "/api/v1/repos/a/b/actions/1/policy", 401}, {"GET", "/api/v1/repos/a/b/requests/1", 401},
 		{"POST", "/repos/a/b/cloudflare/check", 303}, {"GET", "/services", 303}, {"GET", "/services/1", 303}, {"GET", "/services/new", 303}, {"POST", "/repos/a/b/services", 303},
+		{"GET", "/integrations", 303}, {"GET", "/rollbacks", 303}, {"POST", "/integrations/cloudflare", 303},
 		{"GET", "/repos/a/b/actions", 303}, {"POST", "/repos/a/b/dispatch", 404},
 	} {
 		w = httptest.NewRecorder()
@@ -160,4 +162,54 @@ func TestCustomDomainLogin(t *testing.T) {
 			t.Fatalf("origin %q, status %d", tc.origin, w.Code)
 		}
 	}
+}
+
+func TestPreviewCloudflareOptIn(t *testing.T) {
+	if err := templates(false); err != nil {
+		t.Fatal(err)
+	}
+	router := previewRouter()
+	var cookie *http.Cookie
+	request := func(path, form string, status int) *httptest.ResponseRecorder {
+		t.Helper()
+		method := "GET"
+		if form != "" {
+			method = "POST"
+		}
+		r := httptest.NewRequest(method, path, strings.NewReader(form))
+		if form != "" {
+			r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		}
+		if cookie != nil {
+			r.AddCookie(cookie)
+		}
+		w := httptest.NewRecorder()
+		router.ServeHTTP(w, r)
+		if w.Code != status {
+			t.Fatalf("%s got %d expected %d", path, w.Code, status)
+		}
+		return w
+	}
+	for _, path := range []string{"/dashboard", "/repos/acme-corp/frontend", "/services/1", "/rollbacks", "/pipelines"} {
+		page := request(path, "", 200).Body.String()
+		if strings.Contains(page, `href="/deployments`) || strings.Contains(page, "Cloudflare") {
+			t.Fatal("Cloudflare visible by default at", path)
+		}
+	}
+	request("/deployments/kit.zip", "", 403)
+	request("/rollbacks?repo=999", "", 403)
+	if got := request("/deployments", "", 303).Header().Get("Location"); got != "/integrations?setup=cloudflare" {
+		t.Fatal(got)
+	}
+	if strings.Contains(request("/integrations?setup=cloudflare", "", 200).Body.String(), `name="token"`) {
+		t.Fatal("demo requests real credentials")
+	}
+	cookie = request("/integrations/cloudflare", "operation=connect", 303).Result().Cookies()[0]
+	request("/deployments/kit.zip", "", 200)
+	if !strings.Contains(request("/deployments", "", 200).Body.String(), "Cloudflare Containers") {
+		t.Fatal("missing sample connection")
+	}
+	cookie = request("/integrations/cloudflare", "operation=disable", 303).Result().Cookies()[0]
+	request("/deployments/kit.zip", "", 403)
+	request("/deployments", "", 303)
 }

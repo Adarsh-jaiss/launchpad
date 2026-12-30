@@ -69,13 +69,16 @@ func (s Service) process(ctx context.Context, q *Request) (string, string) {
 	if sending && time.Since(q.Created) > 5*time.Minute {
 		return "failed", "Request expired before sending."
 	}
-	var encrypted, role string
-	err := s.DB.QueryRow(ctx, `SELECT u.oauth_token,b.role FROM users u
+	var encrypted, role, account string
+	err := s.DB.QueryRow(ctx, `SELECT u.oauth_token,b.role,coalesce(u.cloudflare_account,'') FROM users u
  JOIN role_bindings b ON b.github_user_id=u.id JOIN tracked_repos t ON t.user_id=u.id
  WHERE u.id=$1 AND t.id=$2 AND t.github_repo_id=$3 AND EXISTS
- (SELECT FROM sessions WHERE user_id=u.id AND expires_at>now())`, q.Actor, q.Connection, q.RepoID).Scan(&encrypted, &role)
+ (SELECT FROM sessions WHERE user_id=u.id AND expires_at>now())`, q.Actor, q.Connection, q.RepoID).Scan(&encrypted, &role, &account)
 	if err != nil {
 		return unavailable()
+	}
+	if sending && q.Command.CloudAction() && account == "" {
+		return "denied", "Cloudflare is disabled. Nothing sent."
 	}
 	token, err := auth.DecryptToken(encrypted, s.Key)
 	if err != nil {
@@ -88,7 +91,7 @@ func (s Service) process(ctx context.Context, q *Request) (string, string) {
 	}
 	repo := gh.RepoFromGitHub(raw)
 	if sending {
-		d, planID, err := s.preflight(ctx, c, repo, role, *q)
+		d, planID, err := s.preflight(ctx, c, repo, role, account, *q)
 		if err != nil {
 			return "denied", "Authorization, workflow, run or plan could not be revalidated. Nothing sent."
 		}
@@ -99,7 +102,7 @@ func (s Service) process(ctx context.Context, q *Request) (string, string) {
 		return unavailable()
 	}
 	state, detail := observe(*q, run)
-	if state == "succeeded" && (q.Command.Action == "deploy" || q.Command.Action == "restore") {
+	if state == "succeeded" && q.Command.CloudAction() {
 		return s.confirmCloud(ctx, *q)
 	}
 	return state, detail

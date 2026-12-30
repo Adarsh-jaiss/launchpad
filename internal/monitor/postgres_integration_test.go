@@ -334,3 +334,61 @@ func TestOAuthWorkspaceAndQueue(t *testing.T) {
 		time.Sleep(50 * time.Millisecond)
 	}
 }
+
+func TestUserIntegrationsAndRollbackHistory(t *testing.T) {
+	ctx := t.Context()
+	db := isolatedDB(t)
+	key := make([]byte, 32)
+	encrypted, err := auth.EncryptToken("test", key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = db.Pool.Exec(ctx, "INSERT INTO users(id,login,oauth_token) VALUES(7,'dev',$1),(8,'other',$1)", encrypted); err != nil {
+		t.Fatal(err)
+	}
+	account := strings.Repeat("a", 32)
+	_, err = db.Pool.Exec(ctx, `INSERT INTO role_bindings(github_user_id,role) VALUES(7,'admin'),(8,'viewer');
+ INSERT INTO tracked_repos(user_id,repo_owner,repo_name,repo_full_name,github_repo_id)
+ VALUES(7,'org','old','org/old',3),(8,'org','web','org/web',3);
+ INSERT INTO workflow_policies(repo_id,workflow_id,full_name,branch,path,blob,kind,approved_by,project)
+ VALUES(3,42,'org/web','main','rollback.yml','blob','migration',7,NULL),
+ (3,43,'org/web','main','deploy.yml','blob','cloudflare',7,'{"account":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}');
+ INSERT INTO action_requests(actor_id,connection_id,repo_id,workflow_id,policy_id,client_key,action,head_sha,command,state)
+ SELECT 7,1,3,workflow_id,id,kind,CASE WHEN kind='migration' THEN 'plan' ELSE 'restore' END,'head',
+ '{"Expected":"42","Target":"41","Reason":"staging test"}','succeeded' FROM workflow_policies;`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	access := auth.Access{DB: db.Pool, OAuth: true, Client: func(context.Context, string) *github.Client {
+		return github.NewClient(&http.Client{Transport: fakeGitHub(func(r *http.Request) (*http.Response, error) {
+			body := `[{"id":3,"name":"web","full_name":"org/web","owner":{"login":"org"}}]`
+			return &http.Response{Request: r, StatusCode: 200, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(body))}, nil
+		})})
+	}}
+	s := control.Service{DB: db.Pool}
+	s.Edge.Transport = fakeGitHub(func(r *http.Request) (*http.Response, error) {
+		return &http.Response{Request: r, StatusCode: 200, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(`{"success":true,"result":{"subdomain":"sample"}}`))}, nil
+	})
+	check := func(id int64, want bool) *auth.ContextUser {
+		t.Helper()
+		u, err := access.ResolveUser(ctx, id, key)
+		if err != nil || u.CloudflareEnabled() != want || len(u.Tracked) != 1 || u.Tracked[0].RepoFullName != "org/web" {
+			t.Fatal("user scope", err)
+		}
+		events, err := s.Rollbacks(ctx, u, 0)
+		if err != nil || len(events) == 0 || events[0].From != "42" || events[0].To != "41" || want && len(events) != 2 || !want && (len(events) != 1 || events[0].Action != "plan") {
+			t.Fatal("rollback scope", events, err)
+		}
+		return u
+	}
+	dev := check(7, false)
+	if err = s.SetCloudflare(ctx, dev, account, "account-verification-fixture"); err != nil {
+		t.Fatal(err)
+	}
+	dev = check(7, true)
+	check(8, false)
+	if err = s.SetCloudflare(ctx, dev, "", ""); err != nil {
+		t.Fatal(err)
+	}
+	check(7, false)
+}

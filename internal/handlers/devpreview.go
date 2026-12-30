@@ -234,6 +234,12 @@ func (h *DevPreviewHandler) RepoDetail(w http.ResponseWriter, r *http.Request) {
 		HTMLURL:     "https://github.com/" + owner + "/" + name,
 	}
 
+	for _, sample := range mockRepos {
+		if repo.FullName == sample.FullName {
+			repo.ID = sample.ID
+			break
+		}
+	}
 	data := map[string]any{
 		"User":       user,
 		"Repo":       repo,

@@ -14,7 +14,10 @@
         </div>
         <div class="flex flex-wrap items-center gap-2">
             {{if .Tracked}}
-            {{if or .User.OAuthMode .User.Preview}}<a class="btn btn-outline" href="/services?repo={{.Repo.ID}}">Services</a><a class="btn btn-outline" href="/deployments?repo={{.Repo.ID}}">Deploy</a>{{end}}{{if or .User.OAuthMode .User.Preview}}<a class="btn btn-primary" href="/repos/{{.Repo.Owner}}/{{.Repo.Name}}/actions">Manage Actions</a>{{end}}
+            {{if or .User.OAuthMode .User.Preview}}<a class="btn btn-outline" href="/services?repo={{.Repo.ID}}">Services</a>
+            <a class="btn btn-outline" href="/rollbacks?repo={{.Repo.ID}}">Rollbacks</a>
+            {{if .User.CloudflareEnabled}}<a class="btn btn-outline" href="/deployments?repo={{.Repo.ID}}">Deploy</a>{{end}}
+            <a class="btn btn-primary" href="/repos/{{.Repo.Owner}}/{{.Repo.Name}}/actions">Manage Actions</a>{{end}}
             <button class="btn btn-ghost text-xs"
                     hx-delete="/repos/{{.Repo.Owner}}/{{.Repo.Name}}/track"
                     hx-swap="none" hx-on::after-request="if(event.detail.successful) location.reload()">Disconnect</button>

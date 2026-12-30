@@ -49,6 +49,11 @@ func (h Actions) Deployments(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			if wf != 0 {
+				if project.Account != user.CloudflareAccount {
+					data["OtherAccount"] = true
+					renderer.Page(w, "deployments", data)
+					return
+				}
 				data["Project"], data["Policy"] = project, p
 				data["Endpoint"] = fmt.Sprintf("/api/v1/repos/%s/actions/%d", selected.FullName, wf)
 				history, err := h.Service.CloudHistory(ctx, selected.ID, p.ID)
@@ -117,6 +122,10 @@ func (h Actions) CheckDeployment(w http.ResponseWriter, r *http.Request) {
 	_, p, project, err := h.Service.Project(ctx, repo.ID)
 	if err != nil {
 		http.Error(w, "Project unavailable", 503)
+		return
+	}
+	if project.Account != auth.UserFromContext(ctx).CloudflareAccount {
+		http.Error(w, "This project belongs to another account.", 403)
 		return
 	}
 	if !p.Ready || p.ID != r.PostForm.Get("policy") {

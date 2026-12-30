@@ -3,9 +3,9 @@ name: CI
 on:
   workflow_call:
   push:
-    branches: [main]
+    branches: [main, open-source]
   pull_request:
-    branches: [main]
+    branches: [main, open-source]
 
 permissions:
   contents: read

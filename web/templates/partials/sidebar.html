@@ -7,9 +7,11 @@
         <a href="/repos" class="sidebar-link {{if eq .ActivePage "repos"}}active{{end}}">{{template "icon-repos" .}}Repositories</a>
         {{if or .User.Preview .User.OAuthMode}}
         <a href="/services" class="sidebar-link {{if eq .ActivePage "services"}}active{{end}}">{{template "icon-environment" .}}Services</a>
-        <a href="/deployments" class="sidebar-link {{if eq .ActivePage "deployments"}}active{{end}}">{{template "icon-cloud" .}}Deployments</a>
+        <a href="/rollbacks" class="sidebar-link {{if eq .ActivePage "rollbacks"}}active{{end}}">{{template "icon-rollback" .}}Rollbacks</a>
+        {{if .User.CloudflareEnabled}}<a href="/deployments" class="sidebar-link {{if eq .ActivePage "deployments"}}active{{end}}">{{template "icon-cloud" .}}Deployments</a>{{end}}
         {{end}}
         <a href="/activity" class="sidebar-link {{if eq .ActivePage "activity"}}active{{end}}">{{template "icon-activity" .}}Activity</a>
+        {{if or .User.Preview .User.OAuthMode}}<a href="/integrations" class="sidebar-link {{if eq .ActivePage "integrations"}}active{{end}}">{{template "icon-integrations" .}}Integrations</a>{{end}}
     </nav>
     <div class="project-nav">
         <div class="nav-label">Connected repos <a href="/repos" aria-label="Add repository">{{template "icon-plus" .}}</a></div>
