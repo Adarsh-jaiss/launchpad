@@ -135,30 +135,7 @@ func liveRouter(ctx context.Context, cfg *config.Config, db *database.DB, store 
 	tracked := models.NewTrackedRepoStore(db.Pool)
 	access := auth.Access{OAuth: store.OAuth, DB: db.Pool, Org: store.Org, OrgID: store.OrgID, InstallationID: store.InstallationID, Client: gh.NewClient}
 	resolve := func(ctx context.Context, id int64) (*auth.ContextUser, error) {
-		u, err := users.GetByID(ctx, id)
-		if err != nil {
-			return nil, err
-		}
-		token, err := auth.DecryptToken(u.OAuthToken, cfg.EncryptionKey)
-		if err != nil {
-			return nil, err
-		}
-		role, repos, err := access.Resolve(ctx, id, token)
-		if err != nil {
-			return nil, err
-		}
-		var connected map[int64]bool
-		if store.OAuth {
-			list, err := tracked.ListByUser(ctx, id)
-			if err != nil {
-				return nil, err
-			}
-			connected = make(map[int64]bool, len(list))
-			for _, repo := range list {
-				connected[repo.RepoID] = true
-			}
-		}
-		return &auth.ContextUser{Connected: connected, ID: id, Login: u.Login, Name: u.Name, AvatarURL: u.AvatarURL, OAuthToken: token, Role: role, Repositories: repos}, nil
+		return access.ResolveUser(ctx, id, cfg.EncryptionKey)
 	}
 	secure := strings.HasPrefix(cfg.BaseURL, "https://")
 	middleware := auth.NewMiddleware(sessions, cfg.SessionSecret, cfg.EncryptionKey, secure, resolve)

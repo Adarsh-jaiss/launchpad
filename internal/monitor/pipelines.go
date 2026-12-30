@@ -136,11 +136,13 @@ type Snapshot struct {
 func (s Store) Runs(ctx context.Context, ids []int64, f Filter) (Snapshot, error) {
 	const limit = 30
 	var page Snapshot
-	err := s.DB.QueryRow(ctx, `SELECT last_sync_at,coalesce(sync_error,'') FROM organizations WHERE id=$1`, s.OrgID).Scan(&page.LastSync, &page.SyncError)
-	if err != nil {
-		return page, err
+	if !s.OAuth {
+		err := s.DB.QueryRow(ctx, `SELECT last_sync_at,coalesce(sync_error,'') FROM organizations WHERE id=$1`, s.OrgID).Scan(&page.LastSync, &page.SyncError)
+		if err != nil {
+			return page, err
+		}
+		page.Stale = page.LastSync == nil || page.SyncError != "" || time.Since(*page.LastSync) > 2*syncInterval
 	}
-	page.Stale = page.LastSync == nil || page.SyncError != "" || time.Since(*page.LastSync) > 2*syncInterval
 	rows, err := s.DB.Query(ctx, `
  SELECT w.github_run_id,w.attempt,r.id,coalesce(r.owner_login,$15),r.name,w.workflow_id,w.workflow_name,w.run_number,
  w.title,w.branch,w.sha,w.actor,w.triggering_actor,w.event,w.status,w.conclusion,w.created_at,w.updated_at

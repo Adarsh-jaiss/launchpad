@@ -23,11 +23,6 @@ func window(r *http.Request) int {
 
 func (p Pipelines) Dashboard(w http.ResponseWriter, r *http.Request) {
 	user := auth.UserFromContext(r.Context())
-	tracked, err := models.NewTrackedRepoStore(p.Store.DB).ListByUser(r.Context(), user.ID)
-	if err != nil {
-		http.Error(w, "Connections unavailable", 503)
-		return
-	}
 	stats, err := p.Store.Overview(r.Context(), scope(user), window(r))
 	if err != nil {
 		http.Error(w, "Pipeline summary unavailable", 503)
@@ -41,7 +36,7 @@ func (p Pipelines) Dashboard(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	dashboard(w, r, stats, visibleTracked(user, tracked), services)
+	dashboard(w, r, stats, user.Tracked, services)
 }
 
 type environmentReport struct {

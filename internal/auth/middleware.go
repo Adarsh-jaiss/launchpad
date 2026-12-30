@@ -3,11 +3,13 @@ package auth
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"strings"
 	"time"
 
 	gh "github.com/adarsh-jaiss/launchpad/internal/github"
+	"github.com/adarsh-jaiss/launchpad/internal/models"
 	"github.com/gorilla/securecookie"
 )
 
@@ -19,18 +21,24 @@ const (
 )
 
 type ContextUser struct {
-	Preview      bool
-	ID           int64
-	Login        string
-	Name         string
-	AvatarURL    string
-	OAuthToken   string `json:"-"`
-	Role         string
-	Repositories []gh.Repo
-	Connected    map[int64]bool
+	Preview           bool
+	ID                int64
+	Login             string
+	Name              string
+	AvatarURL         string
+	OAuthToken        string `json:"-"`
+	Role              string
+	Repositories      []gh.Repo
+	Connected         map[int64]bool
+	Tracked           []models.TrackedRepo `json:"-"`
+	CloudflareAccount string               `json:"-"`
+	githubTime        time.Duration
 }
 
 func (u *ContextUser) OAuthMode() bool { return u.Connected != nil }
+func (u *ContextUser) CloudflareEnabled() bool {
+	return (u.OAuthMode() || u.Preview) && u.CloudflareAccount != ""
+}
 
 func (u *ContextUser) PipelineRepos() []gh.Repo {
 	if u.Connected == nil {
@@ -85,6 +93,7 @@ func (m *Middleware) RequireAuth(next http.Handler) http.Handler {
 			return
 		}
 
+		start := time.Now()
 		session, err := m.sessions.Get(r.Context(), sessionID)
 		if err != nil {
 			m.handleUnauth(w, r)
@@ -109,6 +118,8 @@ func (m *Middleware) RequireAuth(next http.Handler) http.Handler {
 			return
 		}
 
+		w.Header().Add("Server-Timing", fmt.Sprintf("identity;dur=%.2f, github;dur=%.2f",
+			(time.Since(start)-user.githubTime).Seconds()*1000, user.githubTime.Seconds()*1000))
 		ctx := context.WithValue(r.Context(), userContextKey, user)
 		next.ServeHTTP(w, r.WithContext(ctx))
 	})

@@ -6,9 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/adarsh-jaiss/launchpad/internal/auth"
 	gh "github.com/adarsh-jaiss/launchpad/internal/github"
-	"github.com/adarsh-jaiss/launchpad/internal/models"
 )
 
 func TestRepositoryPagination(t *testing.T) {
@@ -32,13 +30,5 @@ func TestRepositoryPagination(t *testing.T) {
 	}
 	if _, err := repositories(repos, url.Values{"cursor": {"32"}}); err == nil {
 		t.Error("unknown cursor accepted")
-	}
-}
-
-func TestBookmarksRespectIdentity(t *testing.T) {
-	user := &auth.ContextUser{Repositories: []gh.Repo{{ID: 5, Name: "new", FullName: "acme/new", Owner: "acme"}, {ID: 7, Name: "old", FullName: "acme/old"}}}
-	visible := visibleTracked(user, []models.TrackedRepo{{RepoID: 5, RepoFullName: "acme/old"}, {RepoID: 6, RepoFullName: "acme/old"}})
-	if len(visible) != 1 || visible[0].RepoFullName != "acme/new" {
-		t.Fatalf("unexpected bookmarks %+v", visible)
 	}
 }

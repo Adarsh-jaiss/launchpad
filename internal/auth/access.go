@@ -9,6 +9,7 @@ import (
 
 	"github.com/adarsh-jaiss/launchpad/internal/database"
 	gh "github.com/adarsh-jaiss/launchpad/internal/github"
+	"github.com/adarsh-jaiss/launchpad/internal/models"
 	"github.com/google/go-github/v60/github"
 	"github.com/jackc/pgx/v5"
 )
@@ -37,6 +38,57 @@ func (a Access) Resolve(ctx context.Context, id int64, token string) (string, []
 	if err != nil {
 		return "", nil, err
 	}
+	return a.repositories(ctx, token, role)
+}
+
+// ResolveUser loads local authorization and preferences together. GitHub still
+// decides repository visibility on every request, including after a rename.
+func (a Access) ResolveUser(ctx context.Context, id int64, key []byte) (*ContextUser, error) {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	u := &ContextUser{ID: id}
+	var encrypted string
+	var ids []int64
+	err := a.DB.QueryRow(ctx, `SELECT u.login, coalesce(u.name,''), coalesce(u.avatar_url,''), u.oauth_token,
+ b.role, coalesce(u.cloudflare_account,''), ARRAY(
+ SELECT github_repo_id FROM tracked_repos WHERE user_id=u.id AND github_repo_id IS NOT NULL ORDER BY added_at DESC,id DESC)
+ FROM users u JOIN role_bindings b ON b.github_user_id=u.id WHERE u.id=$1`, id).
+		Scan(&u.Login, &u.Name, &u.AvatarURL, &encrypted, &u.Role, &u.CloudflareAccount, &ids)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, ErrDenied
+	}
+	if err != nil {
+		return nil, err
+	}
+	u.OAuthToken, err = DecryptToken(encrypted, key)
+	if err != nil {
+		return nil, err
+	}
+	start := time.Now()
+	_, u.Repositories, err = a.repositories(ctx, u.OAuthToken, u.Role)
+	u.githubTime = time.Since(start)
+	if err != nil {
+		return nil, err
+	}
+	if a.OAuth {
+		u.Connected = make(map[int64]bool, len(ids))
+	}
+	byID := make(map[int64]gh.Repo, len(u.Repositories))
+	for _, repo := range u.Repositories {
+		byID[repo.ID] = repo
+	}
+	for _, id := range ids {
+		if repo, ok := byID[id]; ok {
+			if a.OAuth {
+				u.Connected[id] = true
+			}
+			u.Tracked = append(u.Tracked, models.TrackedRepo{UserID: u.ID, RepoID: id, RepoOwner: repo.Owner, RepoName: repo.Name, RepoFullName: repo.FullName})
+		}
+	}
+	return u, nil
+}
+
+func (a Access) repositories(ctx context.Context, token, role string) (string, []gh.Repo, error) {
 	client := a.Client(ctx, token)
 	if a.OAuth {
 		var repos []gh.Repo

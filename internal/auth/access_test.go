@@ -173,3 +173,54 @@ func TestOAuthScopeAcrossOwners(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+func TestResolveUserScopeAndFeature(t *testing.T) {
+	db, err := pgxmock.NewPool()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	key := make([]byte, 32)
+	encrypted, err := EncryptToken("oauth", key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	calls := 0
+	a := Access{DB: db, OAuth: true, Client: func(_ context.Context, token string) *github.Client {
+		if token != "oauth" {
+			t.Fatal("unexpected GitHub credential")
+		}
+		return github.NewClient(&http.Client{Transport: transport(func(r *http.Request) (*http.Response, error) {
+			calls++
+			body := `[{"id":5,"name":"new","full_name":"acme/new","owner":{"login":"acme"}},{"id":7,"name":"old","full_name":"acme/old","owner":{"login":"acme"}}]`
+			if calls == 3 {
+				body = "[]"
+			}
+			return &http.Response{StatusCode: 200, Header: http.Header{}, Request: r, Body: io.NopCloser(strings.NewReader(body))}, nil
+		})})
+	}}
+	for i, account := range []string{"", strings.Repeat("a", 32), ""} {
+		db.ExpectQuery("SELECT u.login.*JOIN role_bindings").WithArgs(int64(4)).WillReturnRows(
+			db.NewRows([]string{"login", "name", "avatar", "token", "role", "account", "ids"}).AddRow("dev", "", "", encrypted, "admin", account, []int64{5, 6}))
+		u, err := a.ResolveUser(t.Context(), 4, key)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if u.CloudflareEnabled() != (account != "") || u.CloudflareAccount != account {
+			t.Fatal("incorrect opt-in state")
+		}
+		if i < 2 && (len(u.Tracked) != 1 || u.Tracked[0].RepoFullName != "acme/new" || !u.Connected[5] || u.Connected[6] || u.Connected[7]) {
+			t.Fatal("incorrect visible repository set")
+		}
+		if i == 2 && (len(u.Tracked) > 0 || len(u.PipelineRepos()) > 0) {
+			t.Fatal("revoked access retained")
+		}
+	}
+	db.ExpectQuery("SELECT u.login").WithArgs(int64(4)).WillReturnError(pgx.ErrNoRows)
+	if _, err := a.ResolveUser(t.Context(), 4, key); !errors.Is(err, ErrDenied) || calls != 3 {
+		t.Fatal("missing role must deny before GitHub")
+	}
+	if err = db.ExpectationsWereMet(); err != nil {
+		t.Fatal(err)
+	}
+}
