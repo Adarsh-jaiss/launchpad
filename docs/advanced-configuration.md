@@ -1,6 +1,6 @@
 # Archived Dispatch configuration
 
-> Historical reference only. The Samora Deploy router has no advanced environment editor, secret manager or infrastructure configuration endpoints.
+> Historical reference only. The Launchpad router has no advanced environment editor, secret manager or infrastructure configuration endpoints.
 
 Advanced mode provides a typed, step-based configuration UI for repositories with Infrastructure as Code (IaC) — such as Terraform. Instead of managing flat key-value environment variables, Dispatch reads your variable definitions and presents a structured form with proper type support.
 

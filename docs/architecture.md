@@ -4,6 +4,11 @@ One Go process hosts the HTTP server and two workers. A dedicated PostgreSQL dat
 
 ## OAuth workspace
 
+The default interface focuses on GitHub. After checking session expiry, Launchpad loads the profile, role, ordered connection IDs and optional provider account in one query. It intersects those IDs with fresh GitHub results. The page and sidebar reuse that intersection for one request. No permission grant is cached between requests. The `Server-Timing` header separates identity processing from GitHub repository lookup. OAuth sync state comes from the caller’s connections.
+
+Migration 008 adds a nullable verified Cloudflare account on the user and an index for rollback history. Unlinked users have no Cloudflare controls. Account verification uses a fixed Cloudflare endpoint and discards the input token. A project belongs to one repository and one account. Deployment access requires a matching verified account, a connected repository and the existing role and workflow checks. The sender reads the current account again before dispatch. An in-flight job that reached GitHub still needs reconciliation.
+
+
 ```text
 Browser → signed session → role and GitHub /user/repos → repository picker
                                       │
@@ -100,9 +105,12 @@ The serial reconciler starts immediately, then waits 15 minutes between passes o
 | Session | GET /api/v1/me, /api/v1/repositories, /api/v1/repositories/{id}, /pipelines, /api/v1/pipelines, /api/v1/events, /dashboard, /activity, /repos, /repos/search, /sidebar/repos. |
 | Repository | GET /repos/{owner}/{name} with optional suffix /runs, /runs/{runID}/jobs, /jobs/{jobID}/log, /observability or /observability/history. POST and DELETE /track under the repository manage OAuth connections or installation bookmarks. |
 | Admin | POST /api/v1/admin/users/{id}/revoke-sessions with a numeric GitHub ID and matching Origin. |
+| OAuth selections | POST `/repos/connect` rechecks submitted IDs against current GitHub visibility and inserts the selection in one statement. |
+| Rollbacks | GET `/rollbacks` with optional `repo` ID lists up to 100 requests in the current connected scope. Release restores require a matching Cloudflare account. |
+| Integrations | GET `/integrations` shows status. POST `/integrations/cloudflare` verifies or disables the current user’s connection. |
 | OAuth actions | GET `/repos/{owner}/{name}/actions`, POST `/api/v1/repos/{owner}/{name}/actions/{workflow}` and its `/policy` subpath, GET `/api/v1/repos/{owner}/{name}/requests/{request}`. |
 | OAuth services | GET `/services`, `/services/new`, `/services/{id}` and POST `/repos/{owner}/{name}/services` for admin registration, edits, archive and reactivation. |
-| Cloudflare staging | OAuth GET `/deployments` and `/deployments/kit.zip`, POST `/repos/{owner}/{name}/cloudflare` and its `/check` subpath. Deploy, restore and revoke use the existing action and policy paths. |
+| Cloudflare staging | Requires an enabled integration. OAuth GET `/deployments` and `/deployments/kit.zip`, POST `/repos/{owner}/{name}/cloudflare` and its `/check` subpath. Deploy, restore and revoke use the existing action and policy paths. |
 | Disabled | Generic environment, variable and secret editing, export, advanced steps, refs, arbitrary dispatch and deployment report ingestion. |
 
 `GET /api/v1/repositories` and `GET /repos` accept `q`, `visibility` (public, internal or private), `sort` (name or pushed) and `cursor`. Results include up to 30 authorized repositories. Use the last ID returned in `next_cursor` with unchanged filters. Restart the list if its cursor is no longer visible. Repository details use a numeric GitHub ID.

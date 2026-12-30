@@ -2,7 +2,7 @@
 
 ## Reporting a Vulnerability
 
-If you discover a security vulnerability in Samora Deploy, please report it responsibly.
+If you discover a security vulnerability in Launchpad, please report it responsibly.
 
 **Do not open a public GitHub issue for security vulnerabilities.**
 
@@ -20,9 +20,9 @@ Security updates are applied to the latest release only.
 
 ## Security Considerations
 
-Samora Deploy handles sensitive data including GitHub App user tokens and webhook payloads. The following measures are in place:
+Launchpad handles sensitive data including GitHub user tokens and webhook payloads. The following measures are in place:
 
-- **Token encryption**: GitHub App user tokens are encrypted at rest using AES-256 (configurable via `ENCRYPTION_KEY`)
+- **Token encryption**: GitHub user tokens are encrypted at rest using AES-256 (configurable via `ENCRYPTION_KEY`)
 - **Session security**: Sessions use signed cookies via `gorilla/securecookie` (configurable via `SESSION_SECRET`)
 - **Minimal attack surface**: The production binary runs on a distroless container image as a non-root user
 - **No client-side secrets**: All GitHub API calls are made server-side

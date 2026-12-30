@@ -26,7 +26,7 @@ If applicable, add screenshots to help explain the problem.
 
 ## Environment
 
-- Dispatch version/commit:
+- Launchpad version/commit:
 - Deployment method: (Docker / Docker Compose / binary)
 - Browser:
 - OS:

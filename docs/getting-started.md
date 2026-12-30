@@ -9,7 +9,7 @@ With Docker Compose, use `make demo` to serve a standalone sample at [localhost]
 For the Go preview server run the following commands.
 
 ```sh
-git clone https://github.com/adarsh-jaiss/launchpad.git
+git clone --branch open-source https://github.com/adarsh-jaiss/launchpad.git
 cd launchpad
 make preview
 ```
@@ -23,6 +23,16 @@ Open [Pipelines](http://127.0.0.1:8080/pipelines). The sample UI uses no databas
 3. Start with a fresh dedicated database. Run `docker compose up --build` or `make db` followed by `make run`. The first OAuth workspace bind assigns the configured owner the admin role once. Reusing a database bound to another owner or an App installation is refused. Use a separate database or Compose project for each workspace.
 4. Visit [login](http://localhost:8080/login). Review the broad `repo` scope before signing in. Select **Repositories → Connect**, open the connected repository and select **Manage Actions**. Only active sessions refresh connected repositories. Allow the first backfill time to finish.
 5. Follow [workflow approval and staging rollback](actions.md). Test a harmless workflow on a nonproduction repository first. Other people need explicit role bindings as described below.
+
+## Monitor repositories and review rollbacks
+
+In **Repositories**, connect a single repository or expand **Connect multiple repositories**. Review the list before selecting all. It includes private and organization repositories across pages. Only checked repositories are added. A change in access can require you to refresh the list before saving. Future repositories need separate selection.
+
+Open **Pipelines** to see workflow attempts across your connections. Filter by repository, branch, workflow, service, status or date. Open a run to inspect its jobs and logs. Initial synchronization happens in the background while a user is signed in.
+
+Open **Rollbacks** to check the latest 100 staging requests in scope. Select a repository to narrow the query. The text filter searches the displayed results. Each plan and apply has its own state and reason. Follow **Review workflow** for approval details or open the recorded GitHub attempt. Check the actual schema before taking further action. The view covers requests made through Launchpad. Workflows started elsewhere are visible in Pipelines.
+
+**Integrations** shows your signed-in GitHub account. Cloudflare starts off and is optional. See [how to connect a Cloudflare account](cloudflare.md#enable-cloudflare).
 
 ## Troubleshoot GitHub sign-in
 

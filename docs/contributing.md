@@ -1,13 +1,13 @@
 # Contributing
 
-Thank you for your interest in contributing to Samora Deploy!
+Thank you for your interest in contributing to Launchpad!
 
 ## Getting Started
 
 1. Fork the repository
 2. Clone your fork:
    ```bash
-   git clone https://github.com/YOUR_USERNAME/launchpad.git
+   git clone --branch open-source https://github.com/YOUR_USERNAME/launchpad.git
    cd launchpad
    ```
 3. Set up your development environment (see [Getting Started](getting-started.md))
@@ -19,14 +19,14 @@ Thank you for your interest in contributing to Samora Deploy!
 - Go 1.25+
 - PostgreSQL 16+ (or Docker)
 - [Tailwind CSS CLI](https://tailwindcss.com/blog/standalone-cli) (standalone binary)
-- An installed GitHub App for live testing
+- A GitHub OAuth App for live testing or an installed GitHub App for read-only monitoring
 
 ### Running Locally
 
 ```bash
 cp .env.example .env
 make keygen          # Generate keys, copy output to .env
-# Configure the GitHub App and database in .env
+# Configure GitHub OAuth, the owner ID and database in .env
 make dev             # Starts PostgreSQL + hot-reload server
 ```
 
@@ -76,7 +76,7 @@ The compiled CSS (`web/static/css/app.css`) is generated locally or in the Docke
 1. Ensure all tests pass: `go test ./...`
 2. Ensure code passes vet: `go vet ./...`
 3. Commit your changes with a clear message
-4. Push to your fork and open a pull request against `main`
+4. Push to your fork and open a pull request against `open-source`
 
 ### Pull Request Guidelines
 

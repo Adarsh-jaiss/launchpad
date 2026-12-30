@@ -2,12 +2,22 @@
 
 You can run Launchpad locally while deploying a connected GitHub repository to Cloudflare. Hosting Launchpad itself on Cloudflare is a separate option. Both paths publish public HTTPS endpoints. Use a dedicated test account, a Workers plan with [Containers enabled](https://developers.cloudflare.com/containers/get-started/), a workers.dev subdomain and a scoped API token. Building images, running services and storing data can incur charges.
 
+## Enable Cloudflare
+
+Cloudflare starts off for each GitHub OAuth user, including existing users after migration 008. Monitoring, services and staging database rollback work without it.
+
+1. Open **Integrations → Enable Cloudflare**. To try the preview, choose **Try sample connection**. The preview accepts no credentials.
+2. In live mode, enter your account ID and an API token scoped to read the Workers subdomain. Choose **Verify and connect**. Launchpad sends the token to the Cloudflare account verification endpoint and retains only the verified account ID.
+3. Open **Deployments** to select a repository. Each repository has one shared staging project. Users must verify the matching account and have the appropriate Launchpad and GitHub permissions. The deployment token for that project is separate from your verification token.
+
+**Turn off Cloudflare** clears your account link and disables new deployment operations for you. Previously submitted GitHub workflows may finish. Their results can still be reconciled. Existing resources, shared project settings and GitHub secrets remain in place. To change accounts, turn the integration off and verify the new account. To remove a repository connection, use its **Connection settings** before turning off the integration, then review and revoke its GitHub secret and provider token separately.
+
 ## Deploy a connected repository
 
 1. [Sign in with GitHub OAuth](getting-started.md) and connect a test repository. Use a Launchpad admin account with GitHub repository admin access.
 2. Open **Deployments**, select the repository and download the workflow kit. Extract it at the repository root. Review and commit `.github/workflows/launchpad-cloudflare.yml` and `cloudflare/{deploy,worker,proxy}.mjs`. Preserve exact contents, including line endings. Review Dockerfiles, dependencies and build contexts for secrets.
 3. Protect the default branch. Create the GitHub environment `launchpad-cloudflare` with **Protected branches only**. Require trusted reviewers and restrict who can modify workflows or approve a deployment. Other protected branches and workflows using the same environment may be able to access its secrets. Use separate staging credentials.
-4. Enter the account ID, token and project name over HTTPS or loopback. Restrict the token to this account. It must read the Workers subdomain, deploy Workers and container images and manage enabled KV namespaces and R2 buckets. Connection tests the subdomain lookup. The first deployment exercises write permissions.
+4. Check the linked account ID and enter a repository deployment token and project name over HTTPS or loopback. Restrict the token to this account. It must read the Workers subdomain, deploy Workers and container images and manage enabled KV namespaces and R2 buckets. Connection tests the subdomain lookup. The first deployment exercises write permissions.
 5. Configure the root route and up to five more services. Each directory is an independent build context containing a Dockerfile. Each service must listen on its configured port and return a 2xx response to an unauthenticated GET at its health path. Use an external database for durable state.
 6. Review the token replacement notice and choose **Verify and connect**. Launchpad encrypts the token with the GitHub environment public key and replaces `LAUNCHPAD_CF_TOKEN`. The server processes the plaintext during setup. Exclude request bodies from proxy logs. Launchpad retains the project configuration in PostgreSQL.
 7. A production operator or admin with repository write access can enter a reason and deploy the displayed default branch revision. Approve the GitHub environment request and follow the run from **Release history**.
@@ -32,7 +42,7 @@ Add an optional `LAUNCHPAD_RUNTIME` secret directly to the GitHub environment. I
 
 ## Check a deployed version
 
-For a previously connected repository, use **Connection settings → Download current workflow kit**. Review the changes and update `cloudflare/deploy.mjs` on the protected branch before the next operation. The script requires the expected Worker version for restores and reports the last failed probe. An older kit fails the exact-content check.
+For a previously connected repository, use **Connection settings → Download current workflow kit**. Review the changes and update the workflow and all three scripts on the protected branch before the next operation. The script requires the expected Worker version for restores and reports the last failed probe. An older kit fails the exact-content check.
 
 **Last verified release** shows the recorded release ID, original source SHA, Worker version and observation time. Use **Check now** to compare a fresh probe with these recorded values. Every service check must pass and both the release ID and Worker version must match. The check never rewrites history. After a failure, inspect the Worker before continuing. A later deployment or configuration change can invalidate an earlier check.
 
@@ -49,6 +59,10 @@ If GitHub or the health probe gives an uncertain result, stop new changes. Check
 ## Host Launchpad at launchpad.sixteenlabs.space
 
 The self-hosting entry point uses the dedicated Worker `launchpad-sixteenlabs` with a [Cloudflare Custom Domain](https://developers.cloudflare.com/workers/configuration/routing/custom-domains/). It sets `workers_dev` and preview URLs to false, sets `BASE_URL=https://launchpad.sixteenlabs.space` and checks the same hostname after deployment. Cloudflare manages the DNS record and certificate. Do not create a CNAME. A deployment can incur charges for Containers, KV and R2.
+
+### Check container placement
+
+Only the Sixteen Labs host requests [Worker placement](https://developers.cloudflare.com/workers/configuration/placement/) near Singapore and the [Southeast Asia location hint](https://developers.cloudflare.com/changelog/post/2026-06-19-apac-ne-apac-se-location-hints/) for new release objects. These settings cannot guarantee a [container location](https://developers.cloudflare.com/containers/concepts/placement/). A cold start can change it. The host check reads the [runtime country](https://developers.cloudflare.com/containers/configuration/environment-variables/) through `X-Launchpad-Country` on `/readyz`. It reports the database readiness time and fails verification for any country outside Singapore or India, including an absent header on older releases. A failed check leaves the running version in place. Run `make cloudflare-status` again to sample current placement. An edge IP alone cannot establish where the container runs.
 
 ### Set up the account
 

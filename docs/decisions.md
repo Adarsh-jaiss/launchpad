@@ -105,3 +105,23 @@ A successful upload can leave a running service even when the publishing machine
 ## 26. Normalize the GHCR image reference in each job
 
 GitHub preserves owner and repository capitalization. The publish workflow lowercases the entire repository path in both the platform builds and the separate manifest job. BuildKit digest outputs, Docker metadata, manifest sources and inspection all use the resulting reference. The original repository name and GitHub login stay unchanged.
+
+## 27. Recover from expired GitHub sign-in attempts
+
+A missing, stale or unreadable state cookie ends the authorization attempt before token exchange. Redirect to a clean retry page, keep newer cookies intact, suppress referrer details and require a fresh user action. Preserve the five-minute expiry and PKCE verification.
+
+## 28. Reuse current GitHub permissions within each request
+
+Keep a single database read for identity, role, repository IDs and optional account after session validation. Render the sidebar with the same authorized IDs and canonical GitHub names used by the page. Refresh it after a connection change. Bulk connection accepts only IDs shown in the submitted selection and still accessible on GitHub. One insert preserves existing sync cursors and prevents partial connections.
+
+## 29. Enable Cloudflare only after account verification
+
+A nullable account ID is the per-user feature flag. It prevents an enabled state with missing credentials or an unverified account. Verification checks the Workers subdomain and drops the token. The user must opt in separately from the operator who hosts Launchpad. Project deployment tokens continue to live in protected GitHub environments. Disabling the integration clears only that user's link. The worker checks the current link on new sends and continues observing jobs already dispatched.
+
+## 30. Show evidence of rollback requests
+
+Use the durable request history to distinguish a successful plan, an attempted database change and a provider restore. Listing a plan as a completed rollback would misrepresent the database state. Resolve names against the current repository scope. Limit restores to the linked account. Keep ordinary GitHub runs in Pipelines because the workflow name alone cannot prove a rollback.
+
+## 31. Verify placement independently from routing
+
+The Sixteen Labs database is in Singapore. Request nearby Worker and Durable Object placement on each new host release and verify the actual country from the container environment. Treat missing placement evidence as unverified. Do not replace a running release solely because of a probe failure. Connected projects keep their own default routing. See [placement checks](cloudflare.md#check-container-placement).
