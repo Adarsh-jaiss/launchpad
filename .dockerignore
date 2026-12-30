@@ -1,0 +1,14 @@
+*
+!go.mod
+!go.sum
+!cmd
+!internal
+!web
+**/*.pem
+**/*.key
+**/.env*
+web/static/css/app.css
+
+!cloudflare
+cloudflare/*.local*
+cloudflare/*secret*

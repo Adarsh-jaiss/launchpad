@@ -1,0 +1,21 @@
+{{define "job_log.html"}}
+{{if .Error}}
+<div class="px-3 py-2 text-[11px] text-status-failure">{{.Error}}</div>
+{{else}}
+<div class="border-t border-border-subtle">
+    {{if .Truncated}}
+    <div class="px-3 py-1 text-[11px] text-status-pending bg-surface-3/50">
+        Showing the end of the log (up to 2,000 lines and 512 KiB).
+    </div>
+    {{end}}
+    <div class="flex flex-wrap gap-2 items-center p-2" data-log-tools>
+        <input aria-label="Search log" type="search" placeholder="Find in log" class="bg-surface-2 px-2 py-1 rounded">
+        <button class="btn btn-ghost" data-find-log>Find next</button>
+        <button class="btn btn-ghost" data-copy-log>Copy shown text</button>
+        {{if .JobID}}<a class="btn btn-ghost" href="/repos/{{.Owner}}/{{.Name}}/jobs/{{.JobID}}/log?download=1" hx-boost="false">Download</a>{{end}}
+        <span role="status" class="text-xs"></span>
+    </div>
+    <pre class="text-[11px] leading-relaxed font-mono text-text-secondary bg-surface-base p-3 max-h-96 overflow-y-auto whitespace-pre-wrap break-all">{{.Log}}</pre>
+</div>
+{{end}}
+{{end}}

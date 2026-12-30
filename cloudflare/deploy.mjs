@@ -1,0 +1,141 @@
+// Runs in a trusted checkout. No shell interpolation or user-supplied Wrangler flags.
+import {execFileSync} from "node:child_process";
+import {randomUUID} from "node:crypto";
+import {mkdtempSync,readFileSync,writeFileSync,realpathSync,existsSync,readdirSync,rmSync,copyFileSync} from "node:fs";
+import {join,resolve,relative} from "node:path";
+import {tmpdir} from "node:os";
+import {fileURLToPath} from "node:url";
+import {setTimeout as delay} from "node:timers/promises";
+const uuid=/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/;
+function check(test,message){if(!test) throw new Error(message);}
+const kit=fileURLToPath(new URL(".",import.meta.url));
+export function validate(p){
+    check(/^[a-f0-9]{32}$/.test(p.account)&&/^[a-z][a-z0-9-]{1,50}[a-z0-9]$/.test(p.name)&&/^[a-z0-9][a-z0-9-]{0,61}[a-z0-9]$/.test(p.subdomain),"Invalid account or Worker name");
+    if (process.env.GITHUB_REPOSITORY_ID) check(p.name.startsWith("lp-"+process.env.GITHUB_REPOSITORY_ID+"-"),"Project does not belong to this repository");
+    check(Array.isArray(p.services)&&p.services.length>=1&&p.services.length<=6&&p.services[0].prefix==="/","Configure one root service and up to five others");
+    const prefixes=new Set();
+    for(const s of p.services){
+        check((s.directory==="."||/^[a-zA-Z0-9_-]+(\/[a-zA-Z0-9_-]+)*$/.test(s.directory)) && Number.isInteger(s.port)&&s.port>0&&s.port<65536,"Invalid build context or port");
+        for(const path of [s.prefix,s.health])check(/^\/([a-zA-Z0-9_-]+(\/[a-zA-Z0-9_-]+)*)?$/.test(path),"Invalid HTTP path");
+        check(!prefixes.has(s.prefix)&&!(p.storage&&/^\/assets(\/|$)/.test(s.prefix)),"Ambiguous routing");
+        prefixes.add(s.prefix);
+    }
+}
+export function config(p,release,dir,namespace,bucket){
+    validate(p);
+    const cfg={name:p.name,account_id:p.account,main:"entry.mjs",compatibility_date:"2026-10-01",workers_dev:true,preview_urls:false,
+        exports:{},durable_objects:{bindings:[]},containers:[],version_metadata:{binding:"VERSION"},
+        vars:{ROUTING:{release,services:p.services.map(({prefix,port,health})=>({prefix,port,health}))}}};
+    if(p.cache)cfg.kv_namespaces=[{binding:"CACHE",id:namespace}];
+    if(p.storage)cfg.r2_buckets=[{binding:"ASSETS",bucket_name:bucket}];
+    for(const [i,s] of p.services.entries()){
+        const name="Service"+i;
+        const ctx=realpathSync(s.directory);
+        const file=realpathSync(join(ctx,"Dockerfile"));
+        check(ctx===resolve(s.directory)&&file===join(ctx,"Dockerfile"),"Symbolic build paths are not allowed");
+        cfg.containers.push({class_name:name,scheduling_policy:"durable_object",images:{base:{dockerfile:relative(dir,file),build_context:relative(dir,ctx)}}});
+        cfg.exports[name]={type:"durable-object",storage:"sqlite"};
+        cfg.durable_objects.bindings.push({name:"SERVICE_"+i,class_name:name});
+    }
+    return cfg;
+}
+export function entry(count){
+    let js='import worker, {Application} from "./worker.mjs";\nexport default worker;\n';
+    for(let i=0;i<count;i++)js+="export class Service"+i+" extends Application { index = "+i+"; }\n";
+    return js;
+}
+async function main(){
+    const p=JSON.parse(process.env.LP_PROJECT || readFileSync("cloudflare/project.json","utf8"));
+    validate(p);
+    const release=process.env.LP_RELEASE || randomUUID();
+    const restore=JSON.parse(process.env.LP_RESTORE || "null");
+    check(uuid.test(release),"Invalid release ID");
+    const dir=mkdtempSync(join(tmpdir(),"launchpad-"));
+    const token=process.env.CLOUDFLARE_API_TOKEN;
+    const checkWorker=process.argv.includes("--check-worker");
+    const dry=checkWorker||process.argv.includes("--dry-run");
+    const endpoint="https://"+p.name+"."+p.subdomain+".workers.dev/.well-known/launchpad";
+    function wrangler(...args){
+        const env={...process.env,CLOUDFLARE_ACCOUNT_ID:p.account,WRANGLER_SEND_METRICS:"false"};
+        delete env.LAUNCHPAD_RUNTIME;
+        execFileSync(process.env.WRANGLER || "wrangler",args,{cwd:dir,env,stdio:"inherit"});
+    }
+    async function api(path,method="GET",body){
+        const res=await fetch("https://api.cloudflare.com/client/v4/accounts/"+p.account+path,{method,redirect:"error",headers:{Authorization:"Bearer "+token,"Content-Type":"application/json"},body:body&&JSON.stringify(body),signal:AbortSignal.timeout(30000)});
+        const data=await res.json();
+        check(res.ok&&data.success,"Cloudflare rejected "+method+" "+path+" ("+res.status+")");
+        return data;
+    }
+    async function observe(){
+        const res=await fetch(endpoint,{redirect:"error",signal:AbortSignal.timeout(25000)});
+        if(!res.ok)return null;
+        const data=await res.json();
+        return data.checks?.length===p.services.length&&data.checks.every(v=>v===true)&&uuid.test(data.version)?data:null;
+    }
+    try {
+        if(!dry){
+            check(token,"CLOUDFLARE_API_TOKEN required");
+            check((await api("/workers/subdomain")).result.subdomain===p.subdomain,"Wrong workers.dev subdomain");
+        }
+        if(restore){
+            check(!dry&&uuid.test(restore.version)&&uuid.test(restore.target)&&uuid.test(restore.expected),"Invalid rollback");
+            check((await observe())?.release===restore.expected,"Current release has changed");
+            wrangler("rollback",restore.version,"--name",p.name,"-y","--message","Launchpad restore "+release);
+        }else{
+            const bucket=p.name+"-assets";
+            const cfg=config(p,release,dir,"0".repeat(32),bucket);
+            for(const file of ["worker.mjs","proxy.mjs"])copyFileSync(join(kit,file),join(dir,file));
+            writeFileSync(join(dir,"entry.mjs"),entry(p.services.length));
+            const runtime=JSON.parse(process.env.LAUNCHPAD_RUNTIME||"{}");
+            for(const [index,values] of Object.entries(runtime)){
+                check(/^[0-5]$/.test(index)&&p.services[index]&&values&&typeof values==="object"&&Object.values(values).every(v=>typeof v==="string"),"Invalid service environment");
+            }
+            if(!dry&&p.cache){
+                const title=p.name+"-cache";
+                let found;
+                for(let page=1;;page++){
+                    const data=await api("/storage/kv/namespaces?per_page=100&page="+page);
+                    found=data.result.find(item=>item.title===title);
+                    if(found||data.result.length<100)break;
+                }
+                cfg.kv_namespaces[0].id=(found || (await api("/storage/kv/namespaces","POST",{title})).result).id;
+            }
+            if(!dry&&p.storage){
+                let cursor="";
+                let exists=false;
+                do{
+                    const data=await api("/r2/buckets?per_page=100"+(cursor?"&cursor="+encodeURIComponent(cursor):""));
+                    exists=data.result.buckets.some(b=>b.name===bucket);
+                    cursor=data.result_info?.cursor;
+                }while(cursor&&!exists);
+                if(!exists)await api("/r2/buckets","POST",{name:bucket});
+                if(existsSync("launchpad-public")){
+                    const folder=resolve("launchpad-public");
+                    check(folder===realpathSync(folder),"Invalid asset root");
+                    for(const entry of readdirSync(folder,{recursive:true,withFileTypes:true})){
+                        check(!entry.isSymbolicLink(),"Asset symlinks are not allowed");
+                        if(!entry.isFile())continue;
+                        const file=join(entry.parentPath,entry.name);
+                        const path=relative(folder,file);
+                        check(/^[a-zA-Z0-9._/-]+\.(css|js|png|jpg|jpeg|webp|woff2|ico|avif|svg)$/.test(path)&&!path.split("/").some(part=>part.startsWith(".")),"Unexpected public asset");
+                        wrangler("r2","object","put",bucket+"/"+release+"/"+path,"--remote","--file",file);
+                    }
+                }
+            }
+            if(checkWorker)for (const c of cfg.containers)c.images.base={image:"registry.cloudflare.com/"+p.account+"/fixture@sha256:"+"a".repeat(64)};
+            writeFileSync(join(dir,"wrangler.json"),JSON.stringify(cfg));
+            writeFileSync(join(dir,"runtime.json"),JSON.stringify({RUNTIME:JSON.stringify(runtime)}),{mode:0o600});
+            wrangler("deploy","--config","wrangler.json","--secrets-file","runtime.json",...(dry?["--dry-run"]:[]));
+            if(dry)return;
+        }
+        for(let i=0;i<40;i++){
+            const status=await observe().catch(()=>null);
+            if(status?.release===(restore?.target||release)&&(!restore||status.version===restore.version)){
+                console.log("Verified",endpoint,status.version,status.release);return;
+            }
+            await delay(7500);
+        }
+        throw new Error("Cloudflare version or service health unverified");
+    }finally{rmSync(dir,{recursive:true,force:true});}
+}
+if(resolve(process.argv[1]||"")===fileURLToPath(import.meta.url))main().catch(e=>{console.error(e instanceof SyntaxError?"Invalid configuration JSON":e.message);process.exitCode=1});

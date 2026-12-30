@@ -1,0 +1,15 @@
+{{define "title"}}Activity · Launchpad{{end}}
+{{define "content"}}
+<div class="page-intro"><div><h1>Activity</h1><p>Recent workflow actions, access changes and your sign-ins.</p></div>
+<label class="workspace-search">{{template "icon-search" .}}<input type="search" placeholder="Filter activity" aria-label="Filter activity" data-filter-activity></label></div>
+<section class="panel divide-y divide-border-subtle">
+{{range .Events}}
+<div class="event-line" data-event>
+    <div class="min-w-0"><strong class="block truncate">{{.Action}}</strong><div class="subtle">{{.Actor}} {{if .Repo}}· {{.Repo}}{{end}}</div></div>
+    <span class="state {{if eq .Outcome "succeeded"}}passed{{else if eq .Outcome "requested"}}running{{else}}failed{{end}}">{{.Outcome}}</span>
+    <time class="subtle" title="{{.Created.UTC.Format "2006-01-02 15:04:05 UTC"}}">{{timeAgo .Created}}</time>
+</div>
+{{end}}
+<p class="empty-note" data-empty-events {{if .Events}}hidden{{end}}>No matching activity.</p>
+</section>
+{{end}}

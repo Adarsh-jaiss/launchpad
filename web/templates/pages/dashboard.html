@@ -1,0 +1,72 @@
+{{define "title"}}Overview · Launchpad{{end}}
+{{define "content"}}
+<div class="page-intro">
+    <div><h1>Overview</h1><p>Pipeline activity across your GitHub repositories.</p></div>
+    <div class="toolbar">
+        <form class="period" action="/dashboard" method="get">
+            {{template "icon-calendar" .}}
+            <select aria-label="Activity period" name="days" onchange="this.form.submit()">
+              <option value="7" {{if eq .Period 7}}selected{{end}}>Last 7 days</option>
+              <option value="14" {{if eq .Period 14}}selected{{end}}>Last 14 days</option>
+              <option value="30" {{if eq .Period 30}}selected{{end}}>Last 30 days</option>
+            </select>
+        </form>
+        <a class="btn btn-primary" href="/repos">{{template "icon-plus" .}}Connect repository</a>
+    </div>
+</div>
+{{if and (not .Repos) (not .Stats.Total)}}
+<section class="panel welcome">
+    <span class="tile">{{template "icon-github" .}}</span>
+    <h2>Connect your first repository</h2>
+    <p>Choose a repository to see GitHub Actions runs, inspect failed jobs and set up a Cloudflare deployment.</p>
+    <a href="/repos" class="btn btn-primary">Browse GitHub repositories {{template "icon-chevron-right" .}}</a>
+</section>
+{{else}}
+<div class="metrics">
+    <div class="panel metric"><span class="tile">{{template "icon-pipe" .}}</span><div><p>Workflow runs</p><strong>{{.Stats.Total}}</strong></div></div>
+    <div class="panel metric" title="Successful attempts divided by successful and failed attempts"><span class="tile passed">{{template "icon-passed" .}}</span><div><p>Success rate</p><strong>{{.Stats.Rate}}</strong></div></div>
+    <div class="panel metric"><span class="tile failed">{{template "icon-failed" .}}</span><div><p>Failed runs</p><strong>{{.Stats.Failed}}</strong></div></div>
+    <div class="panel metric"><span class="tile running">{{template "icon-activity" .}}</span><div><p>In progress or queued</p><strong>{{.Stats.Active}}</strong></div></div>
+</div>
+<div class="overview-grid">
+    <section class="panel activity-chart">
+        <div class="section-heading"><h2>Pipeline activity</h2><div class="legend"><span>Passed</span><span>Failed</span><span>Other</span></div></div>
+        {{if .Stats.Total}}
+        <div class="chart-window">
+        <div class="axis"><span>{{.Stats.Peak}}</span><span>0</span></div>
+        <div class="chart" aria-label="Daily workflow attempts in UTC">
+        {{range $i,$day:=.Stats.Days}}
+            <a class="chart-column" href="/pipelines?from={{.Date}}&amp;to={{.Date}}" aria-label="{{.Date}} · {{.Passed}} passed · {{.Failed}} failed · {{.Active}} active · {{.Other}} other" title="{{.Date}} UTC · {{.Total}} attempts">
+                <div class="bar"><i style="height:{{.OtherHeight}}%"></i><i style="height:{{.FailureHeight}}%"></i><i style="height:{{.SuccessHeight}}%"></i></div>
+                <span class="chart-label">{{slice .Date 8 10}}</span>
+            </a>
+        {{end}}
+        </div></div>
+        <div class="axis-footer"><span>{{(index .Stats.Days 0).Date}}</span><span>Daily attempts · UTC</span><span>{{(index .Stats.Days (sub .Period 1)).Date}}</span></div>
+        {{else}}<p class="empty-note">No attempts in this period. Initial sync may take a few minutes.</p>{{end}}
+    </section>
+    <section class="panel projects">
+        <div class="section-heading"><h2>Connected repos</h2><a href="/repos">Manage</a></div>
+        {{range $i,$r:=.Repos}}{{if lt $i 4}}
+        <a class="project-line" href="/repos/{{.RepoOwner}}/{{.RepoName}}">
+            <span class="project-icon">{{template "icon-repos" .}}</span>
+            <span class="min-w-0 flex-1"><strong class="block truncate">{{.RepoName}}</strong><span class="subtle block truncate">{{.RepoOwner}}</span></span>
+            {{template "icon-chevron-right" .}}
+        </a>
+        {{end}}{{else}}<p class="empty-note">Connect a repository to pin it here.</p>{{end}}
+        {{if or .User.Preview .User.OAuthMode}}<a href="/deployments" class="cf-link">{{template "icon-cloud" .}}Cloudflare deployments {{template "icon-chevron-right" .}}</a>{{end}}
+    </section>
+</div>
+<section class="panel recent">
+    <div class="section-heading"><h2>Recent runs</h2><a href="/pipelines">View all runs {{template "icon-chevron-right" .}}</a></div>
+    {{range .Stats.Recent}}
+    <a class="recent-row" href="/pipelines?repository_id={{.RepoID}}&amp;q={{.ID}}">
+        <span class="run-title"><strong class="block truncate">{{or .Title .Workflow}}</strong><span class="subtle block truncate">{{.Repo}} / {{.Workflow}} #{{.Number}}</span></span>
+        <span class="branch">{{template "icon-branch" .}}<code class="truncate">{{.Branch}}</code></span>
+        {{template "state-pill" .}}
+        <span class="subtle text-right">{{timeAgo .Created}}</span>{{template "icon-chevron-right" .}}
+    </a>
+    {{else}}<p class="empty-note">No workflow runs in this period.</p>{{end}}
+</section>
+{{end}}
+{{end}}

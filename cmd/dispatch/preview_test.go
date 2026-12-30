@@ -1,0 +1,71 @@
+package main
+
+import (
+	"encoding/base64"
+	"encoding/json"
+	"github.com/adarsh-jaiss/launchpad/web"
+	"html"
+	"net/http/httptest"
+	"os"
+	"regexp"
+	"strings"
+	"testing"
+)
+
+// TestOfflinePreview follows internal links against the isolated preview mux.
+// Optional export contains fixtures only, with no API credentials or network dependency.
+func TestOfflinePreview(t *testing.T) {
+	if err := templates(false); err != nil {
+		t.Fatal(err)
+	}
+	mux := previewRouter()
+	pages := map[string]string{}
+	queue := []string{"/dashboard", "/dashboard?days=7", "/dashboard?days=30", "/deployments?repo=102", "/deployments?repo=104"}
+	links := regexp.MustCompile(`(?:href|hx-get)="(/[^"]+)"`)
+	read := func(path string) string {
+		v, err := web.StaticFS.ReadFile("static/" + path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(v)
+	}
+	icon := "data:image/svg+xml;base64," + base64.StdEncoding.EncodeToString([]byte(read("favicon.svg")))
+	for len(queue) > 0 {
+		path := queue[0]
+		queue = queue[1:]
+		if _, ok := pages[path]; ok || strings.HasPrefix(path, "/static/") || strings.Contains(path, "kit.zip") || strings.Contains(path, "download=") {
+			continue
+		}
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, httptest.NewRequest("GET", path, nil))
+		body := w.Body.String()
+		if w.Code != 200 || strings.Contains(body, "ZgotmplZ") || strings.Contains(body, "dev-preview-token") || strings.Contains(body, "<!DOCTYPE") && !strings.Contains(body, "</html>") {
+			t.Fatalf("preview %s status %d, unsafe or incomplete output", path, w.Code)
+		}
+		if path == "/dashboard" && !strings.Contains(body, "chart-column") {
+			t.Fatal("missing activity chart")
+		}
+		if _, tail, ok := strings.Cut(body, "<body "); ok {
+			_, body, _ = strings.Cut(tail, ">")
+			body, _, _ = strings.Cut(body, "</body>")
+		}
+		pages[path] = strings.ReplaceAll(body, "/static/favicon.svg", icon)
+		for _, m := range links.FindAllStringSubmatch(body, -1) {
+			queue = append(queue, html.UnescapeString(m[1]))
+		}
+		if len(pages) > 175 {
+			t.Fatal("unexpected preview link cycle")
+		}
+	}
+	if out := os.Getenv("LAUNCHPAD_PREVIEW_FILE"); out != "" {
+		bundle, _ := json.Marshal(pages)
+		script, err := os.ReadFile("preview.js")
+		if err != nil {
+			t.Fatal(err)
+		}
+		data := `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Launchpad · Interactive preview</title><style>` + read("css/app.css") + `</style><body><div id="preview"></div><script>const pages=` + string(bundle) + ";\n" + string(script) + "\n" + read("js/app.js") + "\n</script></body></html>"
+		if err = os.WriteFile(out, []byte(data), 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+}

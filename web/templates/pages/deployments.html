@@ -1,0 +1,110 @@
+{{define "title"}}Deployments · Launchpad{{end}}
+{{define "content"}}
+<div class="page-intro">
+    <div><h1>Deployments</h1><p>Run your services behind a Cloudflare Worker.</p></div>
+    <a class="btn btn-outline" href="/repos">{{template "icon-plus" .}}Connect repository</a>
+</div>
+{{if .Repos}}
+<div class="deploy-layout">
+<div class="space-y-5 min-w-0">
+    <section class="panel form-section">
+        <div class="flex items-center gap-3"><span class="cloud-icon">{{template "icon-cloud" .}}</span><div><h2>Cloudflare Containers</h2><p class="subtle">Staging · GitHub Actions</p></div></div>
+        <form class="pipeline-filters mt-5" method="get" action="/deployments">
+            <label class="field">Repository<select name="repo" onchange="this.form.submit()">{{range .Repos}}<option value="{{.ID}}" {{if eq $.Repo.ID .ID}}selected{{end}}>{{.FullName}}</option>{{end}}</select></label>
+        </form>
+    </section>
+    {{if .Project.Name}}
+    <section class="panel form-section space-y-5">
+        <div class="section-heading"><h2>{{.Project.Name}}</h2>{{if .Policy.Ready}}<span class="state passed">{{template "icon-passed" .}}Connected</span>{{else}}<span class="state failed">Incomplete · disconnect to retry</span>{{end}}</div>
+        <p class="subtle break-all">{{.Project.Name}}.{{.Project.Subdomain}}.workers.dev</p>
+        {{range .Project.Services}}<div class="service-summary"><code>{{.Prefix}}</code><strong>{{.Directory}}/Dockerfile</strong><span>Port {{.Port}}</span><code>{{.Health}}</code></div>{{end}}
+        {{if .CanRun}}
+        <form class="pipeline-filters space-y-4" data-action method="post" hx-boost="false" action="{{.Endpoint}}">
+            <input type="hidden" name="policy" value="{{.Policy.ID}}"><input type="hidden" name="head" value="{{.Head}}">
+            <label class="field">Deployment reason<input name="reason" required minlength="3" maxlength="240" placeholder="Describe this release"></label>
+            <div class="toolbar"><button name="action" value="deploy" class="btn btn-primary">Deploy {{.Repo.DefaultBranch}}</button><code class="subtle">{{shortSHA .Head}}</code></div>
+        </form>
+        {{else}}<p class="subtle">A current approved workflow and operator access are required. Check the protected default branch and the installed kit.</p>{{end}}
+        {{if .Admin}}
+        <details><summary class="cursor-pointer text-text-secondary">Connection settings</summary>
+        <p class="subtle my-3">Disconnecting disables new deployments. Existing Cloudflare resources and the GitHub environment secret remain in place.</p>
+        <form data-action action="{{.Endpoint}}/policy" method="post"><input type="hidden" name="policy" value="{{.Policy.ID}}"><button class="btn btn-danger" name="kind" value="revoke">Disconnect Cloudflare</button></form>
+        </details>{{end}}
+    </section>
+    <section class="panel form-section space-y-4" id="requests">
+        <h2>Release history <span class="subtle"></span></h2>
+        {{range .History}}
+        <div class="border-t border-border-subtle pt-4 space-y-2" {{if or (eq .State "queued") (eq .State "sending") (eq .State "accepted") (eq .State "running")}}data-request-status="/api/v1/repos/{{$.Repo.Owner}}/{{$.Repo.Name}}/requests/{{.ID}}" data-state="{{.State}}"{{end}}>
+            <div class="toolbar"><strong class="capitalize">{{.Command.Action}}</strong><span class="state {{if eq .State "succeeded"}}passed{{else if eq .State "running"}}running{{else if eq .State "failed"}}failed{{end}}">{{.State}}</span><code>{{shortSHA .Command.Head}}</code><span class="subtle">{{timeAgo .Created}}</span></div>
+            <p>{{.Command.Reason}}</p><p class="subtle">{{.Detail}}</p>
+            {{if .RunID}}<a class="text-accent" target="_blank" rel="noopener" href="https://github.com/{{$.Repo.Owner}}/{{$.Repo.Name}}/actions/runs/{{.RunID}}">View run {{.RunID}} ↗</a>{{end}}
+            {{if and $.CanRun (eq .State "succeeded") (eq .Command.Action "deploy") (eq .Command.PolicyID $.Policy.ID) (ne .ID $.Active) $.Active}}
+            <details><summary class="cursor-pointer text-accent">Roll back to this release</summary>
+                <form class="pipeline-filters space-y-3 pt-3" data-action method="post" action="{{$.Endpoint}}">
+                    <input type="hidden" name="policy" value="{{$.Policy.ID}}"><input type="hidden" name="head" value="{{$.Head}}">
+                    <input type="hidden" name="target" value="{{.ID}}"><input type="hidden" name="expected" value="{{$.Active}}">
+                    <label class="field">Reason<input name="reason" required minlength="3" maxlength="240"></label>
+                    <label class="field">Type RESTORE {{$.Project.Name}} to confirm schema compatibility<input name="confirm" required autocomplete="off"></label>
+                    <button class="btn btn-danger" name="action" value="restore">Restore staging version</button>
+                </form>
+            </details>
+            {{end}}
+        </div>
+        {{else}}<p class="subtle">Your first deployment will appear here.</p>{{end}}
+    </section>
+    {{else if .Admin}}
+    <section class="panel form-section">
+        <h2>1. Prepare GitHub Actions</h2>
+        <p>Commit the workflow kit at the root of <strong>{{.Repo.FullName}}</strong>. Protect the default branch and create the <code>launchpad-cloudflare</code> environment with the deployment rule <strong>Protected branches only</strong>.</p>
+        <div class="toolbar mt-4"><a class="btn btn-outline" href="/deployments/kit.zip" download>Download workflow kit</a>
+        {{if not .User.Preview}}<a class="btn btn-ghost" href="https://github.com/{{.Repo.Owner}}/{{.Repo.Name}}/settings/environments" target="_blank" rel="noopener">GitHub settings {{template "icon-external" .}}</a>{{end}}</div>
+    </section>
+    <form class="pipeline-filters space-y-5" data-cloud method="post" action="/repos/{{.Repo.Owner}}/{{.Repo.Name}}/cloudflare" autocomplete="off" {{if .User.Preview}}data-sample{{end}}>
+        <section class="panel form-section space-y-4">
+            <h2>2. Connect Cloudflare</h2>
+            {{if .User.Preview}}<p>Sample configuration only. No credentials are needed.</p>
+            {{else}}<label class="field">Account ID<input required name="account" pattern="[0-9a-f]{32}" placeholder="32-character Cloudflare account ID" autocapitalize="off"></label>
+            <label class="field">Cloudflare API token<input type="password" name="token" required autocomplete="new-password" placeholder="Scoped token for staging"></label>
+            <p>Launchpad verifies your account and saves the encrypted token as <code>LAUNCHPAD_CF_TOKEN</code> in this repository’s GitHub environment. An existing secret with that name will be replaced.</p>
+            {{end}}
+            <label class="field">Project name<input name="project" required maxlength="24" pattern="[a-z][a-z0-9\-]{1,22}[a-z0-9]" value="{{.Slug}}"></label>
+        </section>
+        <section class="panel form-section space-y-4">
+            <h2>3. Route your containers</h2>
+            <p>Each service needs a Dockerfile in its build directory. The Worker removes the matching route prefix before forwarding requests.</p>
+            <div class="space-y-3" data-services>
+                <div class="service-editor">
+                    <label class="field">Directory<input name="directory" value="." required></label>
+                    <label class="field">Route<input name="prefix" value="/" readonly></label>
+                    <label class="field">Port<input name="port" type="number" min="1" max="65535" value="8080" required></label>
+                    <label class="field">Health check<input name="health" value="/healthz" required></label>
+                </div>
+            </div>
+            <button type="button" class="btn btn-outline" data-add-service>{{template "icon-plus" .}}Add service</button>
+            <label class="switch-row"><input name="cache" type="checkbox" checked> Cache public static files in Workers KV</label>
+            <label class="switch-row"><input name="storage" type="checkbox" checked> Store public assets in R2</label>
+            <p>R2 publishes files from <code>launchpad-public/</code> under <code>/assets/</code>. Keep private data outside this directory.</p>
+            {{if not .User.Preview}}<label class="switch-row"><input type="checkbox" required name="review"> I reviewed the workflow, repository access and staging resources. I authorize storing the token in GitHub.</label>{{end}}
+            <button class="btn btn-primary">{{if .User.Preview}}Preview deployment{{else}}Verify and connect{{end}}</button>
+            <p role="alert" class="text-status-failure"></p>
+        </section>
+    </form>
+    {{else}}<p class="panel p-5">Ask a Launchpad admin with GitHub repository admin access to connect Cloudflare.</p>{{end}}
+</div>
+<aside class="deploy-aside">
+    <section class="panel form-section">
+        <h2>Request routing</h2>
+        <div class="route-tree">
+            <div>{{template "icon-github" .}}<span>{{.Repo.Name}}<small>GitHub Actions</small></span></div>
+            <div>{{template "icon-cloud" .}}<span>Cloudflare Worker<small>Public reverse proxy</small></span></div>
+            <div>{{template "icon-environment" .}}<span>Containers<small data-service-count>{{if .Project.Name}}{{len .Project.Services}} configured{{else}}1 service{{end}}</small></span></div>
+            <div data-kv {{if and .Project.Name (not .Project.Cache)}}hidden{{end}}>{{template "icon-activity" .}}<span>Workers KV<small>Public static cache</small></span></div>
+            <div data-r2 {{if and .Project.Name (not .Project.Storage)}}hidden{{end}}>{{template "icon-repos" .}}<span>R2 bucket<small>Versioned public assets</small></span></div>
+        </div>
+        {{if .Active}}<a class="btn btn-outline w-full" href="https://{{.Project.Name}}.{{.Project.Subdomain}}.workers.dev" target="_blank" rel="noopener">Open staging {{template "icon-external" .}}</a>{{end}}
+    </section>
+    <p class="subtle mt-4">Deploying can incur Cloudflare usage charges. Database rollback is a separate action under Manage Actions.</p>
+</aside>
+</div>
+{{else}}<section class="panel welcome"><span class="tile">{{template "icon-github" .}}</span><h2>Choose a repository first</h2><p>Connect a GitHub repository with a Dockerfile to start your Cloudflare setup.</p><a href="/repos" class="btn btn-primary">Find a repository</a></section>{{end}}
+{{end}}

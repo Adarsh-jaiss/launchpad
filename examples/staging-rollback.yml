@@ -1,0 +1,122 @@
+# Copy to .github/workflows/ in the target repository only after adapting
+# the ledger, shared concurrency group and protected environment. See docs/actions.md.
+name: Staging database rollback
+run-name: staging ${{ inputs.operation }} ${{ inputs.expected_version }} to ${{ inputs.target_version }} / ${{ inputs.request_id }}
+on:
+  workflow_dispatch:
+    inputs:
+      operation:
+        type: choice
+        required: true
+        options: [plan, apply]
+      expected_version:
+        type: string
+        required: true
+      target_version:
+        type: string
+        required: true
+      expected_sha:
+        type: string
+        required: true
+      request_id:
+        type: string
+        required: true
+      plan_run_id:
+        type: string
+        required: true
+
+permissions:
+  actions: read
+  contents: read
+concurrency:
+  group: staging-schema
+  cancel-in-progress: false
+
+jobs:
+  rollback:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: staging-database
+    env:
+      OP: ${{ inputs.operation }}
+      FROM_VERSION: ${{ inputs.expected_version }}
+      TO_VERSION: ${{ inputs.target_version }}
+      EXPECTED_SHA: ${{ inputs.expected_sha }}
+      PLAN: ${{ inputs.plan_run_id }}
+      REQUEST_ID: ${{ inputs.request_id }}
+    steps:
+      - name: Check revision, plan and reviewed migration
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_REF" == "refs/heads/$DEFAULT_BRANCH" && "$GITHUB_REF_PROTECTED" == true ]]
+          [[ "$GITHUB_SHA" == "$EXPECTED_SHA" && "$GITHUB_RUN_ATTEMPT" == 1 ]]
+          [[ "$REQUEST_ID" =~ ^[0-9a-f-]{36}$ ]]
+          [[ "$FROM_VERSION" =~ ^[1-9][0-9]{0,17}$ && "$TO_VERSION" =~ ^(0|[1-9][0-9]{0,17})$ ]]
+          (( FROM_VERSION > TO_VERSION ))
+          api="repos/$GITHUB_REPOSITORY"
+          if [[ "$OP" == apply ]]; then
+            [[ "$PLAN" =~ ^[1-9][0-9]*$ ]]
+            workflow=$(gh api "$api/actions/runs/$GITHUB_RUN_ID" --jq '.workflow_id')
+            gh api "$api/actions/runs/$PLAN" | jq -e \
+              --arg sha "$EXPECTED_SHA" --arg actor "$GITHUB_ACTOR" --arg wf "$workflow" \
+              --arg title "staging plan $FROM_VERSION to $TO_VERSION / " \
+              '.event=="workflow_dispatch" and .conclusion=="success" and .run_attempt==1 and
+               .head_sha==$sha and .actor.login==$actor and (.workflow_id|tostring)==$wf and
+               (.display_title|startswith($title)) and (now-(.created_at|fromdateiso8601)<1800)' >/dev/null
+          else
+            [[ "$OP" == plan && "$PLAN" == 0 ]]
+          fi
+          file="db/migrations/$FROM_VERSION.down.sql"
+          gh api --method GET -H 'Accept: application/vnd.github.raw+json' \
+            "$api/contents/$file" -f ref="$EXPECTED_SHA" >down.sql
+          test -s down.sql
+          echo "Staging $OP from $FROM_VERSION to $TO_VERSION at $EXPECTED_SHA" >>"$GITHUB_STEP_SUMMARY"
+          echo "Reviewed file $file" >>"$GITHUB_STEP_SUMMARY"
+          sha256sum down.sql >>"$GITHUB_STEP_SUMMARY"
+
+      - name: Verify staging ledger and apply only the confirmed step
+        shell: bash
+        env:
+          DATABASE_URL: ${{ secrets.STAGING_DATABASE_URL }}
+        run: |
+          set -euo pipefail
+          test -n "$DATABASE_URL"
+          # Ledger has one row per applied version. Only transactional, reviewed
+          # SQL is supported. No transaction control or psql commands in down.sql.
+          psql -X -q -v ON_ERROR_STOP=1 -v current="$FROM_VERSION" -v target="$TO_VERSION" \
+            -v op="$OP" "$DATABASE_URL" <<'SQL'
+          SELECT :'op' = 'apply' AS apply_step \gset
+          \if :apply_step
+            BEGIN;
+          \else
+            BEGIN READ ONLY;
+          \endif
+          SET LOCAL lock_timeout = '10s';
+          SET LOCAL statement_timeout = '90s';
+          \if :apply_step
+            LOCK TABLE public.schema_migrations IN ACCESS EXCLUSIVE MODE;
+          \endif
+          SELECT coalesce(max(version),0)=:'current'::bigint
+             AND coalesce(max(version) FILTER (WHERE version<:'current'::bigint),0)=:'target'::bigint
+             AS matches FROM public.schema_migrations \gset
+          \if :matches
+          \else
+            DO $$ BEGIN RAISE EXCEPTION 'Unexpected current or previous version'; END $$;
+          \endif
+          \if :apply_step
+            \i down.sql
+            DELETE FROM public.schema_migrations WHERE version=:'current'::bigint;
+            SELECT coalesce(max(version),0)=:'target'::bigint AS verified FROM public.schema_migrations \gset
+            \if :verified
+              COMMIT;
+            \else
+              DO $$ BEGIN RAISE EXCEPTION 'Postcondition failed'; END $$;
+            \endif
+          \else
+            ROLLBACK;
+          \endif
+          SQL

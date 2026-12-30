@@ -1,0 +1,25 @@
+{{define "sidebar"}}
+<aside id="sidebar" class="sidebar-aside">
+    <a class="brand" href="/dashboard"><img src="/static/favicon.svg" width="30" height="30" alt="">Launchpad</a>
+    <nav aria-label="Workspace" class="nav-main">
+        <a href="/dashboard" class="sidebar-link {{if eq .ActivePage "dashboard"}}active{{end}}">{{template "icon-dashboard" .}}Overview</a>
+        <a href="/pipelines" class="sidebar-link {{if eq .ActivePage "pipelines"}}active{{end}}">{{template "icon-pipe" .}}Pipelines</a>
+        <a href="/repos" class="sidebar-link {{if eq .ActivePage "repos"}}active{{end}}">{{template "icon-repos" .}}Repositories</a>
+        {{if or .User.Preview .User.OAuthMode}}
+        <a href="/deployments" class="sidebar-link {{if eq .ActivePage "deployments"}}active{{end}}">{{template "icon-cloud" .}}Deployments</a>
+        {{end}}
+        <a href="/activity" class="sidebar-link {{if eq .ActivePage "activity"}}active{{end}}">{{template "icon-activity" .}}Activity</a>
+    </nav>
+    <div class="project-nav">
+        <div class="nav-label">Connected repos <a href="/repos" aria-label="Add repository">{{template "icon-plus" .}}</a></div>
+        <div hx-get="/sidebar/repos" hx-trigger="load, refreshSidebar from:body" hx-target="this" hx-swap="innerHTML" hx-disinherit="hx-target hx-swap">
+            {{if eq .ActivePage "dashboard"}}{{template "sidebar_repos.html" .}}{{else}}<a href="/repos" class="sidebar-link">View repositories</a>{{end}}
+        </div>
+    </div>
+    <div class="user-block">
+        {{if .User.AvatarURL}}<img src="{{.User.AvatarURL}}" alt="" class="user-avatar">{{else}}<span class="user-avatar">{{template "icon-github" .}}</span>{{end}}
+        <span class="min-w-0 flex-1"><strong class="block truncate">{{.User.Login}}</strong><span class="subtle capitalize">{{if .User.Preview}}Demo workspace{{else}}{{.User.Role}}{{end}}</span></span>
+        {{if not .User.Preview}}<form method="POST" action="/auth/logout" hx-boost="false"><button type="submit" class="btn-icon" title="Sign out" aria-label="Sign out">{{template "icon-logout" .}}</button></form>{{end}}
+    </div>
+</aside>
+{{end}}

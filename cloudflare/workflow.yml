@@ -1,0 +1,56 @@
+name: Launchpad Cloudflare
+run-name: Staging ${{ inputs.request_id }}
+on:
+  workflow_dispatch:
+    inputs:
+      request_id:
+        required: true
+        type: string
+      expected_sha:
+        required: true
+        type: string
+      project:
+        required: true
+        type: string
+      restore:
+        required: true
+        type: string
+permissions:
+  contents: read
+concurrency:
+  group: launchpad-cloudflare-staging
+  cancel-in-progress: false
+jobs:
+  staging:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    environment: launchpad-cloudflare
+    steps:
+      - name: Require the protected default branch and an original attempt
+        env:
+          HEAD_SHA: ${{ inputs.expected_sha }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          set -eu
+          test "$GITHUB_SHA" = "$HEAD_SHA"
+          test "$GITHUB_REF" = "refs/heads/$DEFAULT_BRANCH"
+          test "$GITHUB_REF_PROTECTED" = true
+          test "$GITHUB_RUN_ATTEMPT" = 1
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install Wrangler
+        run: |
+          npm install --prefix "$RUNNER_TEMP/cli" --no-audit --no-fund wrangler@4.173.1
+          echo "$RUNNER_TEMP/cli/node_modules/.bin" >> "$GITHUB_PATH"
+      - name: Publish and verify every service
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.LAUNCHPAD_CF_TOKEN }}
+          LAUNCHPAD_RUNTIME: ${{ secrets.LAUNCHPAD_RUNTIME }}
+          LP_PROJECT: ${{ inputs.project }}
+          LP_RELEASE: ${{ inputs.request_id }}
+          LP_RESTORE: ${{ inputs.restore }}
+        run: node cloudflare/deploy.mjs

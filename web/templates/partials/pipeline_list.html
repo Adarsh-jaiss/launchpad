@@ -1,0 +1,43 @@
+{{define "pipeline_list.html"}}
+<div class="flex items-center justify-between flex-wrap gap-2 mb-3 text-xs text-text-secondary">
+    <span>{{len .Page.Runs}} attempts shown</span>
+    <span>
+        {{if .Page.Stale}}<strong class="text-status-pending">Data may be stale{{if .Page.SyncError}} · {{.Page.SyncError}}{{end}}</strong> · {{end}}
+        {{with .Page.LastSync}}Last GitHub sync {{timeAgo .}}{{else}}Waiting for first GitHub sync{{end}}
+    </span>
+</div>
+<div class="panel divide-y divide-border-subtle">
+    {{range .Page.Runs}}
+    <details class="run-row">
+        <summary class="cursor-pointer list-none px-4 py-3 hover:bg-surface-hover">
+            <span class="badge {{if eq .Conclusion "success"}}bg-status-success-bg text-status-success{{else if or (eq .Conclusion "failure") (eq .Conclusion "timed_out")}}bg-status-failure-bg text-status-failure{{else if eq .Status "in_progress"}}bg-status-running-bg text-status-running{{else}}bg-surface-3 text-text-secondary{{end}}">
+                {{if .Conclusion}}{{.Conclusion}}{{else}}{{.Status}}{{end}}
+            </span>
+            <span class="min-w-0">
+                <span class="block font-medium truncate">{{if .Title}}{{.Title}}{{else}}{{.Workflow}}{{end}}</span>
+                <span class="block text-xs text-text-secondary truncate">{{or .Owner $.Org}}/{{.Repo}} / {{.Workflow}} #{{.Number}} · attempt {{.Attempt}} · {{.Event}}</span>
+            </span>
+            <span class="min-w-0 text-text-secondary text-xs">
+                <span class="block truncate">{{.Branch}} {{if .SHA}}· <code title="{{.SHA}}">{{shortSHA .SHA}}</code>{{end}}</span>
+                <span class="block truncate">{{.Actor}}{{if and .TriggeringActor (ne .TriggeringActor .Actor)}} · rerun by {{.TriggeringActor}}{{end}}</span>
+            </span>
+            <time class="text-xs text-text-secondary" data-local datetime="{{.Created.UTC.Format "2006-01-02T15:04:05Z"}}" title="{{.Created.UTC.Format "2006-01-02 15:04:05 UTC"}}">{{timeAgo .Created}}</time>
+            {{template "icon-chevron-right" .}}
+        </summary>
+        <div class="bg-surface-base p-3">
+            <div class="flex justify-between mb-2">
+                <a class="btn btn-ghost" href="/repos/{{or .Owner $.Org}}/{{.Repo}}">{{.Repo}}</a>
+                {{if $.User.OAuthMode}}<a class="btn btn-outline" href="/repos/{{.Owner}}/{{.Repo}}/actions?workflow={{.WorkflowID}}">Manage workflow</a>{{end}}
+                <a class="btn btn-ghost" href="https://github.com/{{or .Owner $.Org}}/{{.Repo}}/actions/runs/{{.ID}}/attempts/{{.Attempt}}" target="_blank" rel="noopener" hx-boost="false">Run {{.ID}} on GitHub {{template "icon-external" .}}</a>
+            </div>
+            <div hx-get="/repos/{{or .Owner $.Org}}/{{.Repo}}/runs/{{.ID}}/jobs?attempt={{.Attempt}}" hx-trigger="intersect once" hx-target="this">
+                <span class="text-text-secondary">Loading jobs…</span>
+            </div>
+        </div>
+    </details>
+    {{else}}
+    <div class="p-8 text-center text-text-secondary">No workflow runs match this view.</div>
+    {{end}}
+</div>
+{{if .Next}}<a class="btn btn-outline mt-4" href="{{.Next}}">Older runs {{template "icon-chevron-right" .}}</a>{{end}}
+{{end}}

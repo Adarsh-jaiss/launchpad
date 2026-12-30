@@ -1,0 +1,67 @@
+# Architecture decision record
+
+Entries 1–9 cover the monitoring foundation. Entries 10–12 cover future deployment gates. Entries 13–16 record the OAuth and Actions implementation. Update a decision and its test evidence in the same change when its assumptions change.
+
+## 1. Extend the existing application
+
+The PRD calls for a single deployable unit and reuse of working features. Keep Go 1.25, net/http, go-github, pgx, structured slog logging, Go templates, HTMX and Tailwind. New packages stay under `internal`. Use the module `github.com/adarsh-jaiss/launchpad`, the product label Launchpad and the existing command path `cmd/dispatch` so established Go build commands still work. The Makefile and container name their output launchpad.
+
+## 2. Remove the inherited privileged surface
+
+Sign-in alone could previously reach environment edits, secrets, exports and unclassified dispatch. Removing route registrations and links prevents direct calls as well as UI actions. Keep preview isolated on loopback with mock handlers. Preserve read-only per-repository Actions screens. Terraform parsers can remain independently tested without granting any runtime permissions.
+
+## 3. Split user and installation credentials in App mode
+
+Use [GitHub App authorization with PKCE](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/generating-a-user-access-token-for-a-github-app) for people. Check [the user's installation repository list](https://docs.github.com/en/rest/apps/installations#list-repositories-accessible-to-the-user-access-token) for current scope. Background reconciliation uses an [App JWT](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/obtaining-a-json-web-token-jwt-for-a-github-app) signed by a mounted RSA key and an installation token restricted to Actions and metadata reads. Serialize refresh, refresh a minute early and discard the token after a failed pass. Only encrypted user tokens persist. Expired user grants require another sign-in.
+
+## 4. Default to denial
+
+An operator must explicitly grant a role to a numeric GitHub identity. Verify active organization membership in App mode. Check role and accessible repositories on every protected request. This avoids granting log access through an organization name, bookmark or guessed URL. It costs GitHub calls and makes the full latency budget uncertain. Measure that cost before introducing authorization caching. Any cache must handle revocation and revalidate on privileged actions. Team and environment grants remain future work.
+
+## 5. Preserve server sessions and enforce browser boundaries
+
+Use separate keys for token encryption and cookie authentication. Use HttpOnly, SameSite=Lax and Secure on HTTPS. Enforce an HTTPS base origin outside local development and match Origin for writes. The webhook path uses signature validation independently of browser cookies. Rotate the session cookie name to invalidate inherited browser sessions. Revoke sessions server-side and disable HTMX history snapshots of authenticated pages.
+
+## 6. Keep one isolated PostgreSQL database
+
+The single-organization deployment has one set of role bindings and one installation. A singleton row prevents accidentally serving data across installations. The local Compose volume is separate from legacy Dispatch data. Keep embedded, contiguous, forward-only migrations to preserve version 001. Serialize the startup check and DDL with a transaction-scoped advisory lock. Roll back on incompatible versions. Readiness checks schema compatibility independently of GitHub. Restrict production database ownership before enabling privileged actions.
+
+## 7. Use the delivery row as the job
+
+The current job performs only short local SQL writes. One unique delivery row fulfills both durable receipt and scheduling. A single transaction and savepoint support failure accounting and crash recovery without a broker or a second job table. Use [GitHub's signature protocol](https://docs.github.com/en/webhooks/using-webhooks/validating-webhook-deliveries) and reject unsupported event kinds explicitly. GitHub mutations use a separate durable request table and expiring lease. Holding a row lock over network I/O is prohibited.
+
+## 8. Reconcile reads and protect terminal attempts
+
+Store activity by repository ID, run ID and attempt so renames and reruns preserve history. Keep unknown states explicit. A stale or late event cannot reopen a terminal attempt. Periodic REST reads can correct the terminal metadata. A data-free SSE signal invalidates the browser snapshot. Scope is applied again when that snapshot is fetched. The initial implementation favors one bounded worker and one serial sync loop in a single instance. Add leader election or job leasing before horizontal scaling.
+
+## 9. Minimize untrusted output
+
+The UI escapes log text, removes terminal controls and uses DOM text nodes for search. A separate token-free HTTPS client fetches signed log locations on approved storage host suffixes. Redirects are disabled and errors omit URLs. Preview is limited to 512 KiB and 2,000 lines, with a 10 MiB download cap. Oversized logs link back to GitHub. Webhook bodies can contain private metadata, so access and retention require controls even though logs are never stored.
+
+## 10. Planned immutable deployment identity
+
+A repository may contain multiple services. Each service owns immutable releases and independent environments. Identify a release by the service, full SHA, immutable provider artifact and spec revision. Separate the requested release, attempt outcome, observed release and active verified release. Use a trusted runtime observation before publishing Healthy. Record Unknown or Degraded when rollout evidence conflicts.
+
+## 11. Planned execution and rollback coordination
+
+Classify the effect of each workflow at a protected ref before checking scoped permissions. All production paths, including generic rerun and cancel, require a production operator or admin and the GitHub environment's existing rules. Reserve a service/environment operation transactionally. Pair the reservation with shared workflow concurrency for external deployments. Reconcile ambiguous dispatch by request ID. A retry without proof of nonacceptance could deploy twice.
+
+## 12. Planned audit and recovery
+
+Every new privileged operation needs a durable actor, correlation ID and safe request, denial and final outcome. Only a separate maintenance identity should remove expired audit history. Before production, verify backup restoration, the manual emergency procedure and exact-artifact restoration in staging. Existing GitHub workflows must remain independent when this application is offline.
+
+## 13. Offer a standalone OAuth App
+
+The immediate product is a GitHub CI/CD workspace across personal and organization repositories. GitHub App installation remains useful for read-only organization monitoring. The OAuth path removes the private key, webhook ingress and single-organization dependencies. It trades those for a broad `repo` grant, explicit connection selection and user-authorized polling. Do not request the `workflow` scope for editing YAML. The owner is an operator-supplied numeric ID, avoiding a race to claim the first login. A new mode or owner needs a separate database. Per-user connection IDs let disconnect invalidate pending sends.
+
+## 14. Approve workflow effects explicitly
+
+A GitHub write permission alone says nothing about a workflow's effects. An admin with repository administration rights reviews each workflow and classifies it. Pin the approval to its file blob and default branch. Pin each action to the head visible during review. Validate input names and values against the fetched schema. A moving branch still has a dispatch race. Keep protected branch rules, reviewed dependencies and GitHub environment gates. Compare the actual run identity and SHA before declaring success. Migration workflows must check the revision before touching a database.
+
+## 15. Separate acceptance from execution
+
+Write an idempotent request and audit event atomically. A partial unique index prevents parallel submissions even from different sessions. Allow cancellation independently of active execution. Record `sending` before external I/O. A lost response or crash may leave a workflow running, so stale sends remain locked for investigation. An unavailable worker delays the queue. A five-minute deadline prevents new sends long after an operator's review. This approach sacrifices automatic recovery of uncertain writes to avoid duplicate effects. The request ID and observed run and attempt support reconciliation.
+
+## 16. Isolate migration rollback
+
+The updated scope adds a manual staging database rollback. It remains separate from future application releases. Require an explicit operator, fresh successful plan, same revision and version pair, typed confirmation, single-use plan and GitHub environment gate. No generic migration replay or automatic downgrade. The example uses one transaction for a single reversible PostgreSQL step. Each repository owns its ledger, migration tool, isolation, backups and semantic checks. Launchpad records GitHub conclusions only. Cloudflare and AWS integrations are deferred.

@@ -1,0 +1,45 @@
+{{define "base"}}<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="view-transition" content="same-origin">
+    <title>{{block "title" .}}Launchpad{{end}}</title>
+    <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
+    <link rel="stylesheet" href="/static/css/app.css">
+    <script defer src="https://unpkg.com/htmx.org@2.0.4"></script>
+    <script src="/static/js/app.js" defer></script>
+</head>
+<body hx-boost="false" hx-history="false">
+    {{if .User}}
+    <div class="flex h-screen overflow-hidden">
+        <!-- Mobile sidebar backdrop -->
+        <div id="sidebar-backdrop" class="fixed inset-0 bg-black/50 z-40 hidden md:hidden" onclick="toggleSidebar()"></div>
+        {{template "sidebar" .}}
+        <div class="flex-1 flex flex-col overflow-hidden min-w-0">
+            <header class="workspace-bar">
+                <div class="flex items-center gap-3 min-w-0">
+                    <button onclick="toggleSidebar()" class="btn-icon md:hidden" aria-label="Toggle menu">{{template "icon-menu" .}}</button>
+                    <span class="hidden sm:inline-flex items-center gap-2 subtle">{{template "icon-github" .}} Workspace {{template "icon-chevron-right" .}}</span>
+                    <div class="truncate">{{block "topbar" .}}{{if eq .ActivePage "dashboard"}}Overview{{else if eq .ActivePage "deployments"}}Deployments{{else if eq .ActivePage "activity"}}Activity{{else}}Repositories{{end}}{{end}}</div>
+                </div>
+                <div class="flex items-center gap-3">
+                    {{if .User.Preview}}<span class="state preview">Preview</span>{{end}}
+                    <button class="workspace-search" onclick="document.getElementById('command-palette').showModal()" aria-label="Search repositories">{{template "icon-search" .}}<span class="hidden sm:inline">Search repos</span><kbd class="hidden sm:inline">⌘ K</kbd></button>
+                </div>
+            </header>
+            <main class="flex-1 overflow-y-auto" id="main-content">
+                <div class="canvas">
+                <div id="toast-container"></div>
+                {{block "content" .}}{{end}}
+                </div>
+            </main>
+        </div>
+    </div>
+    {{template "command_palette" .}}
+    {{else}}
+    <div id="toast-container"></div>
+    {{block "content" .}}{{end}}
+    {{end}}
+</body>
+</html>{{end}}

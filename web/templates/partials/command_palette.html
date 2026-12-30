@@ -1,0 +1,14 @@
+{{define "command_palette"}}
+<dialog id="command-palette" class="command-palette">
+    <div class="command-palette-inner">
+        <form action="/repos"><input aria-label="Search repositories" type="search"
+               placeholder="Search repositories..."
+               hx-get="/repos/search"
+               hx-trigger="input changed delay:200ms"
+               hx-target="#command-results"
+               name="q"
+               autofocus></form>
+        <div id="command-results" class="max-h-80 overflow-y-auto"></div>
+    </div>
+</dialog>
+{{end}}

@@ -1,0 +1,31 @@
+# Isolated local development only. Use managed credentials for hosted environments.
+services:
+  launchpad:
+    build: .
+    ports:
+      - "127.0.0.1:8080:8080"
+    env_file: .env
+    environment:
+      DATABASE_URL: postgres://launchpad:launchpad@postgres:5432/launchpad?sslmode=disable
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: launchpad
+      POSTGRES_PASSWORD: launchpad
+      POSTGRES_DB: launchpad
+    ports:
+      - "127.0.0.1:5433:5432"
+    volumes:
+      - launchpad_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U launchpad -d launchpad"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  launchpad_data:

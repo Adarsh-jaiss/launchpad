@@ -1,0 +1,11 @@
+services:
+  launchpad:
+    environment:
+      GITHUB_PRIVATE_KEY_FILE: /run/secrets/github-app.pem
+    volumes:
+      - type: bind
+        source: ${GITHUB_PRIVATE_KEY_FILE:-./github-app.pem}
+        target: /run/secrets/github-app.pem
+        read_only: true
+        bind:
+          create_host_path: false

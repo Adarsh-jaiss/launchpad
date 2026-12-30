@@ -1,0 +1,8 @@
+{{define "sidebar_repos.html"}}
+{{range .Repos}}
+<a href="/repos/{{.RepoOwner}}/{{.RepoName}}" title="{{.RepoFullName}}" class="sidebar-link repo-link">
+    <span class="repo-mark"></span><span class="truncate">{{.RepoName}}</span>
+</a>
+{{else}}
+<a class="sidebar-link" href="/repos">Connect a repository</a>
+{{end}}{{end}}

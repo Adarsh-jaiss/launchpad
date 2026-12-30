@@ -1,0 +1,24 @@
+{{define "title"}}Repositories · Launchpad{{end}}
+{{define "content"}}
+<h1 class="mb-5 text-xl font-semibold">Repositories</h1>
+{{if .User.OAuthMode}}<p class="text-text-secondary mb-4">Connect a repository to monitor its pipelines. Open a connected repository to manage GitHub Actions.</p>{{end}}
+<form action="/repos" method="get" class="pipeline-filters flex flex-wrap gap-2 mb-4">
+    <input class="flex-1 min-w-52" type="search" name="q" aria-label="Search repositories" placeholder="Search names and descriptions" value="{{.Query.Get "q"}}">
+    <select name="visibility" aria-label="Repository visibility">
+        <option value="">All visibility</option>
+        <option value="private" {{if eq (.Query.Get "visibility") "private"}}selected{{end}}>Private</option>
+        <option value="internal" {{if eq (.Query.Get "visibility") "internal"}}selected{{end}}>Internal</option>
+        <option value="public" {{if eq (.Query.Get "visibility") "public"}}selected{{end}}>Public</option>
+    </select>
+    <select name="sort" aria-label="Sort repositories">
+        <option value="name">Name</option>
+        <option value="pushed" {{if eq (.Query.Get "sort") "pushed"}}selected{{end}}>Latest push</option>
+    </select>
+    <button type="submit" class="btn btn-primary">Apply</button>
+    <a class="btn btn-ghost" href="/repos">Reset</a>
+</form>
+<div id="repo-results">
+    {{template "repo_list.html" .}}
+    {{if .Next}}<a href="{{.Next}}" class="btn btn-outline mt-4">Next repositories {{template "icon-chevron-right" .}}</a>{{end}}
+</div>
+{{end}}

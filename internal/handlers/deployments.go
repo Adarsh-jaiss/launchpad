@@ -1,0 +1,101 @@
+package handlers
+
+import (
+	"context"
+	"fmt"
+	"github.com/adarsh-jaiss/launchpad/internal/control"
+	"net/http"
+	"strconv"
+	"time"
+
+	cf "github.com/adarsh-jaiss/launchpad/cloudflare"
+	"github.com/adarsh-jaiss/launchpad/internal/auth"
+	gh "github.com/adarsh-jaiss/launchpad/internal/github"
+)
+
+// Deployments lists only connected repositories and never renders a credential.
+func (h Actions) Deployments(w http.ResponseWriter, r *http.Request) {
+	user := auth.UserFromContext(r.Context())
+	repos := user.PipelineRepos()
+	if user.Preview {
+		repos = []gh.Repo{mockRepos[0], mockRepos[1], mockRepos[2], mockRepos[3]}
+	}
+	data := map[string]any{"User": user, "Repos": repos, "ActivePage": "deployments", "Project": cf.Project{}}
+	if len(repos) > 0 {
+		selected := repos[0]
+		if value := r.URL.Query().Get("repo"); value != "" {
+			id, _ := strconv.ParseInt(value, 10, 64)
+			for _, repo := range repos {
+				if repo.ID == id {
+					selected = repo
+					break
+				}
+			}
+			if selected.ID != id {
+				http.Error(w, "Connect this repository first", 403)
+				return
+			}
+		}
+		data["Repo"], data["Slug"], data["Admin"] = selected, cf.Slug(selected.Name), user.Preview || user.Role == "admin" && selected.Admin && !selected.Archived
+		if !user.Preview {
+			ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
+			defer cancel()
+			wf, p, project, err := h.Service.Project(ctx, selected.ID)
+			if err != nil {
+				http.Error(w, "Project unavailable", 503)
+				return
+			}
+			if wf != 0 {
+				data["Project"], data["Policy"] = project, p
+				data["Endpoint"] = fmt.Sprintf("/api/v1/repos/%s/actions/%d", selected.FullName, wf)
+				history, err := h.Service.History(ctx, selected.ID, wf)
+				if err != nil {
+					http.Error(w, "History unavailable", 503)
+					return
+				}
+				data["History"] = history
+				active, err := h.Service.Active(ctx, p.ID)
+				if err != nil {
+					http.Error(w, "Release history unavailable", 503)
+					return
+				}
+				data["Active"] = active
+				if p.Ready && control.CanRun(user.Role, p.Kind, selected) {
+					d, err := control.Inspect(ctx, h.Service.Client(ctx, user.OAuthToken), selected, wf)
+					data["Head"], data["CanRun"] = d.Head, err == nil && p.Matches(d)
+				}
+			}
+		}
+
+	}
+	renderer.Page(w, "deployments", data)
+}
+
+func (h Actions) Connect(w http.ResponseWriter, r *http.Request) {
+	ctx, cancel := context.WithTimeout(r.Context(), 22*time.Second)
+	defer cancel()
+	repo, user := auth.Repository(ctx), auth.UserFromContext(ctx)
+	r.Body = http.MaxBytesReader(w, r.Body, 16<<10)
+	if r.ParseForm() != nil || r.PostForm.Get("review") != "on" {
+		h.writeError(w, r, 0, "workflow.connect", control.ErrInvalid)
+		return
+	}
+	project, err := cf.Parse(r.PostForm, repo.ID)
+	if err != nil {
+		h.writeError(w, r, 0, "workflow.connect", control.ErrProject)
+		return
+	}
+	if err = h.Service.Connect(ctx, user, repo, project, r.PostForm.Get("token")); err != nil {
+		h.writeError(w, r, 0, "workflow.connect", err)
+		return
+	}
+	w.WriteHeader(204)
+}
+
+func DownloadKit(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/zip")
+	w.Header().Set("Content-Disposition", `attachment; filename="cloudflare-kit.zip"`)
+	if err := cf.WriteKit(w); err != nil {
+		return
+	}
+}

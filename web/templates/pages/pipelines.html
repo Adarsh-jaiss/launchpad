@@ -1,0 +1,42 @@
+{{define "title"}}Pipelines · Launchpad{{end}}
+{{define "topbar"}}<span class="text-text-secondary">{{.Org}} / GitHub Actions</span>{{end}}
+{{define "content"}}
+<div class="flex items-center justify-between flex-wrap gap-3 mb-5">
+    <h1 class="text-xl font-semibold">Pipelines</h1>
+    {{if .Preview}}
+    <span class="badge text-status-pending bg-status-pending-bg">Preview · sample runs</span>
+    {{else}}
+    <span id="feed-state" role="status" class="text-xs text-text-secondary">Connecting to updates…</span>
+    {{end}}
+</div>
+{{if not .User.PipelineRepos}}<a href="/repos" class="btn btn-primary mb-4">Connect a repository</a>{{end}}
+<form action="/pipelines" method="get" class="pipeline-filters mb-4">
+    <div class="flex flex-wrap gap-2">
+        <input aria-label="Search runs" name="q" type="search" class="flex-1 min-w-52" placeholder="Run ID, SHA, workflow or repository" value="{{.Query.Get "q"}}">
+        <select aria-label="Repository" name="repository_id">
+            <option value="">All repositories</option>
+            {{range .User.PipelineRepos}}<option value="{{.ID}}" {{if eq ($.Query.Get "repository_id") (printf "%d" .ID)}}selected{{end}}>{{.FullName}}</option>{{end}}
+        </select>
+        <select aria-label="Status" name="status">
+            <option value="">All statuses</option>
+            {{range .Statuses}}<option value="{{.}}" {{if eq ($.Query.Get "status") .}}selected{{end}}>{{.}}</option>{{end}}
+        </select>
+        <button type="submit" class="btn btn-primary">Apply</button>
+        <a href="/pipelines" class="btn btn-ghost">Reset</a>
+    </div>
+    <details class="mt-3" {{if or (.Query.Get "branch") (.Query.Get "actor") (.Query.Get "workflow") (.Query.Get "from") (.Query.Get "to")}}open{{end}}>
+        <summary class="cursor-pointer text-text-secondary text-xs">More filters</summary>
+        <div class="flex flex-wrap items-center gap-2 mt-2">
+            <input name="branch" placeholder="Branch" aria-label="Branch" value="{{.Query.Get "branch"}}">
+            <input name="actor" placeholder="Actor" aria-label="Actor" value="{{.Query.Get "actor"}}">
+            <input name="workflow" placeholder="Workflow" aria-label="Workflow" value="{{.Query.Get "workflow"}}">
+            <label>From (UTC) <input name="from" type="date" value="{{.Query.Get "from"}}"></label>
+            <label>To (UTC) <input name="to" type="date" value="{{.Query.Get "to"}}"></label>
+        </div>
+    </details>
+</form>
+<section id="pipeline-results" aria-label="Workflow runs"
+         {{if not .Preview}}hx-get="{{.URL}}" hx-trigger="refreshRuns" hx-target="this" hx-swap="innerHTML" hx-disinherit="hx-target hx-swap"{{end}}>
+    {{template "pipeline_list.html" .}}
+</section>
+{{end}}

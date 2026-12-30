@@ -1,0 +1,169 @@
+{{define "title"}}Actions · {{.Repo.FullName}} · Launchpad{{end}}
+{{define "topbar"}}<a href="/repos/{{.Repo.Owner}}/{{.Repo.Name}}" class="text-text-secondary">{{.Repo.FullName}}</a> / <a href="/repos/{{.Repo.Owner}}/{{.Repo.Name}}/actions">Actions</a>{{end}}
+{{define "request_fields"}}
+<input type="hidden" name="policy" value="{{.Policy.ID}}">
+<input type="hidden" name="head" value="{{.Definition.Head}}">
+<input name="reason" required minlength="3" maxlength="240" placeholder="Reason or ticket · no secrets" aria-label="Reason or ticket" class="min-w-52">
+{{end}}
+{{define "content"}}
+<div class="max-w-5xl mx-auto space-y-5">
+{{if not .WorkflowID}}
+<div>
+    <h1 class="text-xl font-semibold">GitHub Actions</h1>
+    <p class="mt-1 text-text-secondary">Choose a workflow to review permissions, run it or inspect recent attempts on <code>{{.Repo.FullName}}</code>.</p>
+</div>
+<div class="panel divide-y divide-border-subtle">
+{{range .Workflows}}
+    {{if eq .GetState "active"}}<a href="?workflow={{.GetID}}" class="flex items-center gap-3 p-4 hover:bg-surface-hover">
+        {{template "icon-workflow" .}}
+        <span class="flex-1 min-w-0"><strong>{{.GetName}}</strong><code class="block truncate text-xs text-text-secondary">{{.GetPath}}</code></span>
+        <span class="text-text-secondary">Manage</span>{{template "icon-chevron-right" .}}
+    </a>{{else}}
+    <div class="p-4 text-text-secondary">{{.GetName}} · {{.GetState}}</div>
+    {{end}}
+{{else}}<p class="p-6 text-text-secondary">No workflows found. Add a workflow under <code>.github/workflows</code> in this repository.</p>{{end}}
+</div>
+{{else}}
+<div class="flex items-center justify-between flex-wrap gap-3">
+    <h1 class="text-xl font-semibold">{{if .Definition}}{{.Definition.Name}}{{else}}Workflow {{.WorkflowID}}{{end}}</h1>
+    <a class="btn btn-outline" href="?workflow={{.WorkflowID}}">Refresh</a>
+</div>
+<section class="panel">
+    <div class="panel-header"><h2>Workflow access</h2>
+    {{if .Approved}}<span class="badge text-status-success bg-status-success-bg">Approved · {{.Policy.Kind}}</span>{{else}}<span class="badge bg-surface-3">Read only</span>{{end}}</div>
+    <div class="p-4 space-y-3">
+    {{if .Unavailable}}
+        <p class="text-status-pending">Cannot inspect this workflow. Check the default branch, workflow state and GitHub access.</p>
+    {{else}}
+        <div class="flex flex-wrap gap-3 items-center">
+            <code>{{.Definition.Branch}} · {{shortSHA .Definition.Head}}</code>
+            <a class="text-status-running" hx-boost="false" target="_blank" rel="noopener" href="https://github.com/{{.Repo.Owner}}/{{.Repo.Name}}/blob/{{.Definition.Head}}/{{.Definition.Path}}">Review {{.Definition.Path}} ↗</a>
+        </div>
+    {{end}}
+    {{if .Policy.ID}}
+        {{if not .Approved}}<p class="text-status-pending">The approved workflow no longer matches. Revoke its approval and review the current revision.</p>{{end}}
+        {{if .Admin}}<form data-action method="post" action="{{.Endpoint}}/policy" hx-boost="false">
+            <input type="hidden" name="policy" value="{{.Policy.ID}}">
+            <button class="btn btn-danger" name="kind" value="revoke">Revoke approval</button>
+        </form>{{end}}
+    {{else if and .Admin .Definition}}
+        {{if or (.Definition.Allows "ci") (.Definition.Migration)}}
+        <form class="pipeline-filters space-y-3" data-action method="post" action="{{.Endpoint}}/policy" hx-boost="false">
+            <input type="hidden" name="head" value="{{.Definition.Head}}">
+            <input type="hidden" name="blob" value="{{.Definition.Blob}}">
+            <label class="block"><input type="checkbox" required> I reviewed this workflow, its called scripts and permissions for the selected use.</label>
+            <div class="flex flex-wrap gap-2">
+                <select name="kind" aria-label="Workflow access">
+                {{if .Definition.Migration}}<option value="migration">Staging database rollback · operators and admins</option>
+                {{else}}<option value="restricted">Restricted CI · operators and admins</option><option value="ci">Non-production CI · developers and operators</option>{{end}}
+                </select>
+                <button class="btn btn-primary">Approve workflow</button>
+            </div>
+        </form>
+        {{else}}<p class="text-status-pending">This workflow cannot be approved. CI supports choice and boolean inputs. Database rollback requires the dedicated manual contract, a protected branch and the staging-database environment.</p>{{end}}
+    {{else if not .Unavailable}}
+        <p class="text-text-secondary">A Launchpad admin with GitHub repository admin access must approve this workflow.</p>
+    {{end}}
+    {{if and .Approved (not .Allowed)}}<p class="text-text-secondary">Execution requires GitHub write access and an eligible Launchpad role.</p>{{end}}
+    </div>
+</section>
+
+{{if .Allowed}}
+{{if eq .Policy.Kind "migration"}}
+<section class="panel">
+    <h2 class="panel-header">Database rollback · staging</h2>
+    <div class="p-4 space-y-4">
+        <p class="text-text-secondary">Plan first. Check the GitHub job summary and backup before applying. A rollback can permanently remove data.</p>
+        <form class="pipeline-filters flex flex-wrap items-end gap-3" data-action method="post" action="{{.Endpoint}}" hx-boost="false">
+            <label>Current version<input class="block" name="expected" required pattern="[0-9]{1,18}" inputmode="numeric"></label>
+            <label>Target version<input class="block" name="target" required pattern="[0-9]{1,18}" inputmode="numeric"></label>
+            {{template "request_fields" .}}
+            <button class="btn btn-primary" name="action" value="plan">Plan rollback</button>
+        </form>
+        {{with .Plan}}
+        <form class="pipeline-filters border-t border-border-default pt-4 space-y-3" data-action method="post" action="{{$.Endpoint}}" hx-boost="false">
+            <a class="text-status-running" target="_blank" rel="noopener" hx-boost="false" href="https://github.com/{{$.Repo.Owner}}/{{$.Repo.Name}}/actions/runs/{{.RunID}}">Review successful plan {{.RunID}} ↗</a>
+            <p>Type <code>ROLLBACK {{$.Repo.FullName}} staging {{.Command.Expected}} -&gt; {{.Command.Target}}</code> to confirm this change.</p>
+            <input type="hidden" name="plan" value="{{.ID}}">
+            <input type="hidden" name="expected" value="{{.Command.Expected}}">
+            <input type="hidden" name="target" value="{{.Command.Target}}">
+            <input name="confirm" aria-label="Rollback confirmation" required autocomplete="off" class="w-full">
+            {{template "request_fields" $}}
+            <button class="btn btn-danger" name="action" value="apply">Apply staging rollback</button>
+        </form>
+        {{end}}
+    </div>
+</section>
+{{else if .Definition.Manual}}
+<section class="panel">
+    <h2 class="panel-header">Run workflow on {{.Definition.Branch}}</h2>
+    <form class="pipeline-filters flex items-end flex-wrap gap-3 p-4" data-action method="post" action="{{.Endpoint}}" hx-boost="false">
+        {{range .Definition.Inputs}}
+        <label>{{.Name}} <span class="text-text-secondary">{{.Description}}</span>
+            <select name="input.{{.Name}}" class="block" required>
+                {{if eq .Type "boolean"}}<option value="false">false</option><option value="true" {{if eq .Default "true"}}selected{{end}}>true</option>
+                {{else}}{{$default := .Default}}{{range .Options}}<option {{if eq . $default}}selected{{end}}>{{.}}</option>{{end}}{{end}}
+            </select>
+        </label>
+        {{end}}
+        {{template "request_fields" .}}
+        <button class="btn btn-primary" name="action" value="dispatch">Run workflow</button>
+    </form>
+</section>
+{{else}}<p class="text-text-secondary">This workflow has no manual trigger. Eligible run controls appear below.</p>
+{{end}}
+{{end}}
+
+<section class="panel divide-y divide-border-subtle" id="requests">
+    <h2 class="panel-header">Request history {{if .Pending}}<span class="text-status-running text-xs">Checking GitHub…</span>{{end}}</h2>
+    {{range .History}}
+    <div class="p-4" {{if or (eq .State "queued") (eq .State "sending") (eq .State "accepted") (eq .State "running")}}data-request-status="/api/v1/repos/{{$.Repo.Owner}}/{{$.Repo.Name}}/requests/{{.ID}}" data-state="{{.State}}"{{end}}>
+        <div class="flex items-center flex-wrap gap-2">
+            <strong>{{.Command.Action}}</strong>
+            {{if .Command.Expected}}<code>{{.Command.Expected}} → {{.Command.Target}}</code>{{end}}
+            <span class="badge bg-surface-3 {{if eq .State "succeeded"}}text-status-success{{else if or (eq .State "failed") (eq .State "denied") (eq .State "unknown")}}text-status-failure{{else}}text-status-running{{end}}">{{.State}}</span>
+            {{if .RunID}}<a class="text-status-running" href="https://github.com/{{$.Repo.Owner}}/{{$.Repo.Name}}/actions/runs/{{.RunID}}/attempts/{{.Attempt}}" target="_blank" rel="noopener" hx-boost="false">Run {{.RunID}} · attempt {{.Attempt}} ↗</a>{{end}}
+            <span class="text-text-secondary ml-auto">{{timeAgo .Created}} · user {{.Actor}}</span>
+        </div>
+        <p class="mt-1 break-words">{{.Command.Reason}}</p>
+        <div class="text-xs text-text-secondary break-all">{{.Detail}} <code>{{.ID}}</code></div>
+    </div>
+    {{else}}<p class="p-4 text-text-secondary">No Launchpad requests for this workflow yet.</p>{{end}}
+</section>
+
+{{if .Definition}}
+<section class="panel divide-y divide-border-subtle">
+    <h2 class="panel-header">Recent GitHub runs</h2>
+    {{if .RunError}}<p class="p-4">GitHub runs unavailable.</p>{{end}}
+    {{range .Runs}}
+    <div class="p-4 space-y-2">
+        <div class="flex items-center gap-3 flex-wrap">
+            <strong>#{{.GetRunNumber}} · {{.GetDisplayTitle}}</strong>
+            <span class="badge bg-surface-3">{{if .GetConclusion}}{{.GetConclusion}}{{else}}{{.GetStatus}}{{end}}</span>
+            <code class="text-text-secondary">{{.GetHeadBranch}} · {{shortSHA .GetHeadSHA}}</code>
+            <span class="text-text-secondary">Attempt {{.GetRunAttempt}}</span>
+        </div>
+        <details>
+            <summary class="cursor-pointer text-text-secondary">Jobs and logs</summary>
+            <div hx-get="/repos/{{$.Repo.Owner}}/{{$.Repo.Name}}/runs/{{.GetID}}/jobs?attempt={{.GetRunAttempt}}" hx-trigger="intersect once" hx-target="this">Loading jobs…</div>
+        </details>
+        {{if and $.Allowed (ne $.Policy.Kind "migration")}}
+        {{$cancel := $.Definition.CanTarget . $.Repo.ID "cancel"}}
+        {{$rerun := and ($.Definition.CanTarget . $.Repo.ID "rerun") (or (eq .GetEvent "push") (index $.ManualRuns .GetID))}}
+        {{if or $cancel $rerun}}
+        <form class="pipeline-filters flex flex-wrap gap-2" data-action method="post" action="{{$.Endpoint}}" hx-boost="false">
+            <input type="hidden" name="run" value="{{.GetID}}">
+            <input type="hidden" name="attempt" value="{{.GetRunAttempt}}">
+            {{template "request_fields" $}}
+            {{if $cancel}}<button class="btn btn-danger" name="action" value="cancel">Cancel run</button>{{end}}
+            {{if $rerun}}<button class="btn btn-outline" name="action" value="rerun">Rerun all jobs</button>{{end}}
+            {{if $.Definition.CanTarget . $.Repo.ID "failed"}}<button class="btn btn-outline" name="action" value="failed">Rerun failed jobs</button>{{end}}
+        </form>
+        {{end}}{{end}}
+    </div>
+    {{else}}{{if not .RunError}}<p class="p-4 text-text-secondary">No runs yet.</p>{{end}}{{end}}
+</section>
+{{end}}
+{{end}}
+</div>
+{{end}}
