@@ -15,9 +15,12 @@ func sampleDeployment(data map[string]any) {
 	data["Project"] = cf.Project{Name: "lp-102-frontend", Subdomain: "example", Cache: true, Storage: true, Services: []cf.Service{{Directory: "web", Prefix: "/", Port: 3000, Health: "/healthz"}, {Directory: "api", Prefix: "/api", Port: 8080, Health: "/readyz"}}}
 	data["Policy"] = control.Policy{ID: "preview", Kind: "cloudflare", Ready: true}
 	data["Head"], data["CanRun"], data["Active"], data["Endpoint"] = "a83d67f", true, "current", "/preview"
-	data["History"] = []control.Request{
-		{ID: "current", State: "succeeded", Created: time.Now().Add(-9 * time.Minute), Command: control.Command{Action: "deploy", Head: "a83d67f", Reason: "Ship the new billing page", PolicyID: "preview"}, Detail: "Sample release · 2 health checks passed"},
-		{ID: "previous", State: "succeeded", Created: time.Now().Add(-2 * time.Hour), Command: control.Command{Action: "deploy", Head: "cedbd14", Reason: "Update sign-in and navigation", PolicyID: "preview"}, Detail: "Sample release · 2 health checks passed"},
+	current := control.CloudRelease{ID: "current", Version: "3cd62749-8c01-493d-9986-758ea5badfe0", SHA: "a83d67f8472149cb2fa23231ef72ff0b8ad3be01", Observed: time.Now().Add(-8 * time.Minute)}
+	previous := control.CloudRelease{ID: "previous", Version: "92913781-f56f-43c4-b02d-392f99decc87", SHA: "cedbd14e47253e8c40dc597311de0ae720fd25c3", Observed: time.Now().Add(-119 * time.Minute)}
+	data["Latest"] = current
+	data["History"] = []control.CloudRequest{
+		{Request: control.Request{ID: current.ID, State: "succeeded", Created: time.Now().Add(-9 * time.Minute), Command: control.Command{Action: "deploy", Head: current.SHA, Reason: "Ship the new billing page", PolicyID: "preview"}, Detail: "Sample release · 2 health checks passed"}, Login: "agarcia", Release: current},
+		{Request: control.Request{ID: previous.ID, State: "succeeded", Created: time.Now().Add(-2 * time.Hour), Command: control.Command{Action: "deploy", Head: previous.SHA, Reason: "Update sign-in and navigation", PolicyID: "preview"}, Detail: "Sample release · 2 health checks passed"}, Login: "jsmith", Release: previous},
 	}
 }
 

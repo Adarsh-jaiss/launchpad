@@ -44,6 +44,11 @@ export function entry(count){
     for(let i=0;i<count;i++)js+="export class Service"+i+" extends Application { index = "+i+"; }\n";
     return js;
 }
+export function validateRestore(restore, current){
+    check([restore.version,restore.target,restore.expected,restore.expected_version].every(id=>typeof id==="string" && uuid.test(id))
+        && restore.expected!==restore.target,"Invalid rollback");
+    check(current?.release===restore.expected && current.version===restore.expected_version,"Current release or Worker version has changed");
+}
 async function main(){
     const p=JSON.parse(process.env.LP_PROJECT || readFileSync("cloudflare/project.json","utf8"));
     validate(p);
@@ -78,8 +83,8 @@ async function main(){
             check((await api("/workers/subdomain")).result.subdomain===p.subdomain,"Wrong workers.dev subdomain");
         }
         if(restore){
-            check(!dry&&uuid.test(restore.version)&&uuid.test(restore.target)&&uuid.test(restore.expected),"Invalid rollback");
-            check((await observe())?.release===restore.expected,"Current release has changed");
+            check(!dry,"Rollback requires live verification");
+            validateRestore(restore,await observe());
             wrangler("rollback",restore.version,"--name",p.name,"-y","--message","Launchpad restore "+release);
         }else{
             const bucket=p.name+"-assets";

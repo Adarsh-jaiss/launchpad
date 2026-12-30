@@ -102,7 +102,7 @@ The serial reconciler starts immediately, then waits 15 minutes between passes o
 | Admin | POST /api/v1/admin/users/{id}/revoke-sessions with a numeric GitHub ID and matching Origin. |
 | OAuth actions | GET `/repos/{owner}/{name}/actions`, POST `/api/v1/repos/{owner}/{name}/actions/{workflow}` and its `/policy` subpath, GET `/api/v1/repos/{owner}/{name}/requests/{request}`. |
 | OAuth services | GET `/services`, `/services/new`, `/services/{id}` and POST `/repos/{owner}/{name}/services` for admin registration, edits, archive and reactivation. |
-| Cloudflare staging | OAuth GET `/deployments` and `/deployments/kit.zip`, POST `/repos/{owner}/{name}/cloudflare`. Deploy, restore and revoke use the existing action and policy paths. |
+| Cloudflare staging | OAuth GET `/deployments` and `/deployments/kit.zip`, POST `/repos/{owner}/{name}/cloudflare` and its `/check` subpath. Deploy, restore and revoke use the existing action and policy paths. |
 | Disabled | Generic environment, variable and secret editing, export, advanced steps, refs, arbitrary dispatch and deployment report ingestion. |
 
 `GET /api/v1/repositories` and `GET /repos` accept `q`, `visibility` (public, internal or private), `sort` (name or pushed) and `cursor`. Results include up to 30 authorized repositories. Use the last ID returned in `next_cursor` with unchanged filters. Restart the list if its cursor is no longer visible. Repository details use a numeric GitHub ID.

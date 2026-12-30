@@ -63,6 +63,10 @@ try {
     assert.equal(visible[0].dataset.workflow,"2");
     navigate("/deployments?repo=102");
     assert.ok($("#main-content").textContent.includes("Roll back to this release"));
+    assert.equal(all(".release-evidence").length,2);
+    assert.match($("#main-content").textContent, /Restore target/);
+    $("[data-probe] button").click();
+    assert.match($("[data-probe] [role=status]").textContent, /Preview only/);
     navigate("/deployments");
     $("[data-add-service]").click();
     assert.equal(all(".service-editor").length,2);

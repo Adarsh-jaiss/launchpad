@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import {test} from "node:test";
 import {proxy,selectService} from "./proxy.mjs";
-import {config,entry,validate} from "./deploy.mjs";
+import {config,entry,validate,validateRestore} from "./deploy.mjs";
 
 const services=[{directory:".",prefix:"/",health:"/readyz",port:8080},{directory:".",prefix:"/api",health:"/health",port:3000}];
 const project={name:"lp-"+(process.env.GITHUB_REPOSITORY_ID||"42")+"-demo",account:"a".repeat(32),subdomain:"staging",cache:true,storage:true,services};
@@ -84,4 +84,18 @@ test("health attests all configured services and fails closed on partial failure
     const res=await proxy(request("/.well-known/launchpad"),env,ctx);
     assert.equal(res.status,503);
     assert.deepEqual(await res.json(),{release:"build1",version:"verified",checks:[true,false]});
+});
+
+
+test("restore requires both expected release and exact current Worker version",()=>{
+    const id=n=>"00000000-0000-0000-0000-00000000000"+n;
+    const restore={expected:id(1),expected_version:id(2),target:id(3),version:id(4)};
+    const current={release:id(1),version:id(2)};
+    validateRestore(restore,current);
+    for(const status of [null,{...current,release:id(5)},{...current,version:id(5)}]){
+        assert.throws(()=>validateRestore(restore,status), /has changed/);
+    }
+    for (const change of [{target:id(1)},{version:"latest"},{expected_version:undefined}]){
+        assert.throws(()=>validateRestore({...restore,...change},current), /Invalid rollback/);
+    }
 });

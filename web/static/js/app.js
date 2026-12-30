@@ -384,3 +384,33 @@ document.addEventListener("submit", async event => {
         submit.disabled = false;
     }
 });
+
+document.addEventListener("submit", async event => {
+    const form = event.target;
+    if (!form.matches("[data-probe]")) return;
+    event.preventDefault();
+    const label = form.querySelector("[role=status]");
+    const button = form.querySelector("button");
+    if (button.disabled) return;
+    if (form.hasAttribute("data-sample")) {
+        label.textContent = "Preview only · sample release and both services match";
+        return;
+    }
+    button.disabled = true;
+    label.textContent = "Checking release, Worker version and service health…";
+    label.className = "subtle";
+    try {
+        const response = await fetch(form.action, {method:"POST", body:new URLSearchParams(new FormData(form)), redirect:"error"});
+        if (response.status === 204) {
+            label.textContent = "Release, Worker version and all checks matched at " + new Date().toLocaleTimeString();
+            label.className = "text-status-success text-xs";
+        } else {
+            label.textContent = response.status === 409 ? await response.text() : "Verification unavailable. Refresh and check your access.";
+            label.className = "text-status-failure text-xs";
+        }
+    } catch {
+        label.textContent = "No response. Current health is unknown.";
+    } finally {
+        button.disabled = false;
+    }
+});

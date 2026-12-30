@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"strings"
+	"time"
 
 	cf "github.com/adarsh-jaiss/launchpad/cloudflare"
 	"github.com/adarsh-jaiss/launchpad/internal/auth"
@@ -122,14 +123,67 @@ func (s Service) Project(ctx context.Context, repo int64) (int64, Policy, cf.Pro
 	return wf, p, project, err
 }
 
-func (s Service) Active(ctx context.Context, policy string) (string, error) {
-	var id string
-	err := s.DB.QueryRow(ctx, `SELECT cr.release_id::text FROM cloudflare_releases cr JOIN action_requests a ON a.id=cr.request_id
- WHERE cr.policy_id=$1 AND a.state='succeeded' ORDER BY cr.observed_at DESC LIMIT 1`, policy).Scan(&id)
+// CloudRelease is the last successful observation. Its SHA is the original
+// deployment's source, which can differ from the restoring workflow's SHA.
+type CloudRelease struct {
+	ID, Version, SHA string
+	Observed         time.Time
+}
+
+type CloudRequest struct {
+	Request
+	Login   string
+	Release CloudRelease
+}
+
+func (s Service) LatestRelease(ctx context.Context, policy string) (CloudRelease, error) {
+	var v CloudRelease
+	err := s.DB.QueryRow(ctx, `SELECT cr.release_id::text,cr.worker_version::text,original.head_sha,cr.observed_at
+      FROM cloudflare_releases cr JOIN action_requests a ON a.id=cr.request_id
+      JOIN action_requests original ON original.id=cr.release_id AND original.policy_id=cr.policy_id
+      WHERE cr.policy_id=$1 AND a.policy_id=cr.policy_id AND a.state='succeeded'
+      AND original.action='deploy' AND original.state='succeeded'
+      ORDER BY cr.observed_at DESC LIMIT 1`, policy).Scan(&v.ID, &v.Version, &v.SHA, &v.Observed)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return "", nil
+		return v, nil
 	}
-	return id, err
+	return v, err
+}
+
+func (s Service) CloudHistory(ctx context.Context, repo int64, policy string) ([]CloudRequest, error) {
+	rows, err := s.DB.Query(ctx, `SELECT `+fields+`,u.login,coalesce(cr.release_id::text,''),coalesce(cr.worker_version::text,''),
+        coalesce(original.head_sha,''),coalesce(cr.observed_at,'epoch')
+      FROM action_requests a JOIN users u ON u.id=a.actor_id
+      LEFT JOIN cloudflare_releases cr ON cr.request_id=a.id AND cr.policy_id=a.policy_id AND a.state='succeeded'
+      LEFT JOIN action_requests original ON original.id=cr.release_id AND original.policy_id=a.policy_id
+      WHERE a.repo_id=$1 AND a.policy_id=$2 AND a.action IN ('deploy','restore')
+      ORDER BY a.created_at DESC LIMIT 30`, repo, policy)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var history []CloudRequest
+	for rows.Next() {
+		var v CloudRequest
+		if err = rows.Scan(&v.ID, &v.Actor, &v.RepoID, &v.WorkflowID, &v.Connection, &v.Command, &v.State, &v.Detail, &v.RunID, &v.Attempt, &v.Created,
+			&v.Login, &v.Release.ID, &v.Release.Version, &v.Release.SHA, &v.Release.Observed); err != nil {
+			return nil, err
+		}
+		history = append(history, v)
+	}
+	return history, rows.Err()
+}
+
+// CheckRelease never promotes a probe into a new restore candidate.
+func (s Service) CheckRelease(ctx context.Context, project cf.Project, want CloudRelease) error {
+	if !uuid.MatchString(want.ID) || !uuid.MatchString(want.Version) {
+		return ErrStale
+	}
+	observation, err := s.Edge.Observe(ctx, project, want.ID)
+	if err != nil || observation.Version != want.Version {
+		return ErrStale
+	}
+	return nil
 }
 
 func (s Service) prepareCloud(ctx context.Context, c *github.Client, r gh.Repo, d *Definition, q Request) error {
@@ -148,8 +202,8 @@ func (s Service) prepareCloud(ctx context.Context, c *github.Client, r gh.Repo, 
 		if cmd.Confirm != "RESTORE "+project.Name {
 			return ErrInvalid
 		}
-		active, err := s.Active(ctx, p.ID)
-		if err != nil || active != cmd.Expected {
+		active, err := s.LatestRelease(ctx, p.ID)
+		if err != nil || active.ID != cmd.Expected {
 			return ErrStale
 		}
 		var version string
@@ -158,10 +212,10 @@ func (s Service) prepareCloud(ctx context.Context, c *github.Client, r gh.Repo, 
 		if err != nil || !uuid.MatchString(version) {
 			return ErrStale
 		}
-		if _, err = s.Edge.Observe(ctx, project, active); err != nil {
+		if err = s.CheckRelease(ctx, project, active); err != nil {
 			return ErrStale
 		}
-		d.Restore = &cf.Restore{Expected: active, Target: cmd.Target, Version: version}
+		d.Restore = &cf.Restore{Expected: active.ID, ExpectedVersion: active.Version, Target: cmd.Target, Version: version}
 	}
 	d.Project = project
 	return nil

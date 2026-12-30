@@ -18,6 +18,19 @@
         <div class="section-heading"><h2>{{.Project.Name}}</h2>{{if .Policy.Ready}}<span class="state passed">{{template "icon-passed" .}}Connected</span>{{else}}<span class="state failed">Incomplete · disconnect to retry</span>{{end}}</div>
         <p class="subtle break-all">{{.Project.Name}}.{{.Project.Subdomain}}.workers.dev</p>
         {{range .Project.Services}}<div class="service-summary"><code>{{.Prefix}}</code><strong>{{.Directory}}/Dockerfile</strong><span>Port {{.Port}}</span><code>{{.Health}}</code></div>{{end}}
+        {{if .Active}}
+        <div class="release-snapshot">
+            <div class="section-heading"><h2>Last verified release</h2><span class="subtle" title="{{.Latest.Observed.UTC.Format "2006-01-02 15:04:05 UTC"}}">{{timeAgo .Latest.Observed}}</span></div>
+            <p>Source <a class="text-accent" target="_blank" rel="noopener" href="https://github.com/{{.Repo.FullName}}/commit/{{.Latest.SHA}}"><code>{{.Latest.SHA}}</code> ↗</a></p>
+            <p>Worker <code>{{.Latest.Version}}</code></p>
+            <p>Release <code>{{.Latest.ID}}</code></p>
+            <form method="post" action="/repos/{{.Repo.FullName}}/cloudflare/check" data-probe {{if .User.Preview}}data-sample{{end}} class="toolbar mt-4">
+                <input type="hidden" name="policy" value="{{.Policy.ID}}"><input type="hidden" name="release" value="{{.Latest.ID}}"><input type="hidden" name="version" value="{{.Latest.Version}}">
+                <button type="submit" class="btn btn-outline">{{template "icon-activity" .}}Check now</button>
+                <span role="status" class="subtle">Current health unchecked</span>
+            </form>
+        </div>
+        {{end}}
         {{if .CanRun}}
         <form class="pipeline-filters space-y-4" data-action method="post" hx-boost="false" action="{{.Endpoint}}">
             <input type="hidden" name="policy" value="{{.Policy.ID}}"><input type="hidden" name="head" value="{{.Head}}">
@@ -27,7 +40,7 @@
         {{else}}<p class="subtle">A current approved workflow and operator access are required. Check the protected default branch and the installed kit.</p>{{end}}
         {{if .Admin}}
         <details><summary class="cursor-pointer text-text-secondary">Connection settings</summary>
-        <p class="subtle my-3">Disconnecting disables new deployments. Existing Cloudflare resources and the GitHub environment secret remain in place.</p>
+        <p class="subtle my-3"><a class="text-accent" href="/deployments/kit.zip" download>Download current workflow kit</a> to update the repository scripts. Disconnecting disables new deployments. Existing Cloudflare resources and the GitHub environment secret remain in place.</p>
         <form data-action action="{{.Endpoint}}/policy" method="post"><input type="hidden" name="policy" value="{{.Policy.ID}}"><button class="btn btn-danger" name="kind" value="revoke">Disconnect Cloudflare</button></form>
         </details>{{end}}
     </section>
@@ -35,14 +48,26 @@
         <h2>Release history <span class="subtle"></span></h2>
         {{range .History}}
         <div class="border-t border-border-subtle pt-4 space-y-2" {{if or (eq .State "queued") (eq .State "sending") (eq .State "accepted") (eq .State "running")}}data-request-status="/api/v1/repos/{{$.Repo.Owner}}/{{$.Repo.Name}}/requests/{{.ID}}" data-state="{{.State}}"{{end}}>
-            <div class="toolbar"><strong class="capitalize">{{.Command.Action}}</strong><span class="state {{if eq .State "succeeded"}}passed{{else if eq .State "running"}}running{{else if eq .State "failed"}}failed{{end}}">{{.State}}</span><code>{{shortSHA .Command.Head}}</code><span class="subtle">{{timeAgo .Created}}</span></div>
+            <div class="toolbar"><strong class="capitalize">{{.Command.Action}}</strong><span class="state {{if eq .State "succeeded"}}passed{{else if eq .State "running"}}running{{else if eq .State "failed"}}failed{{end}}">{{.State}}</span><code title="Workflow revision">{{shortSHA .Command.Head}}</code><span class="subtle">{{.Login}} · {{timeAgo .Created}}</span>{{if and (eq .ID $.Active) .Release.ID}}<span class="state">Last verified target</span>{{end}}</div>
             <p>{{.Command.Reason}}</p><p class="subtle">{{.Detail}}</p>
+            {{if .Release.ID}}
+            <details class="release-evidence"><summary class="cursor-pointer text-text-secondary">Verification details</summary>
+                <p>Source commit <a class="text-accent" href="https://github.com/{{$.Repo.FullName}}/commit/{{.Release.SHA}}" target="_blank" rel="noopener"><code>{{.Release.SHA}}</code> ↗</a></p>
+                <p>Release <code>{{.Release.ID}}</code></p><p>Worker <code>{{.Release.Version}}</code></p>
+                <p>Verified {{.Release.Observed.UTC.Format "2006-01-02 15:04:05 UTC"}}</p>
+            </details>
+            {{end}}
             {{if .RunID}}<a class="text-accent" target="_blank" rel="noopener" href="https://github.com/{{$.Repo.Owner}}/{{$.Repo.Name}}/actions/runs/{{.RunID}}">View run {{.RunID}} ↗</a>{{end}}
-            {{if and $.CanRun (eq .State "succeeded") (eq .Command.Action "deploy") (eq .Command.PolicyID $.Policy.ID) (ne .ID $.Active) $.Active}}
+            {{if and $.CanRun .Release.Version (eq .State "succeeded") (eq .Command.Action "deploy") (eq .Command.PolicyID $.Policy.ID) (ne .ID $.Active) $.Active}}
             <details><summary class="cursor-pointer text-accent">Roll back to this release</summary>
                 <form class="pipeline-filters space-y-3 pt-3" data-action method="post" action="{{$.Endpoint}}">
                     <input type="hidden" name="policy" value="{{$.Policy.ID}}"><input type="hidden" name="head" value="{{$.Head}}">
                     <input type="hidden" name="target" value="{{.ID}}"><input type="hidden" name="expected" value="{{$.Active}}">
+                    <div class="registry-fields">
+                        <div class="release-snapshot"><strong>Last verified</strong><p>Commit <code>{{shortSHA $.Latest.SHA}}</code></p><p>Worker <code>{{$.Latest.Version}}</code></p><p>{{$.Latest.Observed.UTC.Format "2006-01-02 15:04 UTC"}}</p></div>
+                        <div class="release-snapshot"><strong>Restore target</strong><p>Commit <code>{{shortSHA .Release.SHA}}</code></p><p>Worker <code>{{.Release.Version}}</code></p><p>{{.Release.Observed.UTC.Format "2006-01-02 15:04 UTC"}}</p></div>
+                    </div>
+                    <p>This restores the whole staging project through GitHub Actions. Review any required approvals in GitHub. Database changes, KV and R2 data remain in place. Confirm that the target is compatible with the current schema.</p>
                     <label class="field">Reason<input name="reason" required minlength="3" maxlength="240"></label>
                     <label class="field">Type RESTORE {{$.Project.Name}} to confirm schema compatibility<input name="confirm" required autocomplete="off"></label>
                     <button class="btn btn-danger" name="action" value="restore">Restore staging version</button>

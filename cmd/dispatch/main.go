@@ -206,6 +206,7 @@ func liveRouter(ctx context.Context, cfg *config.Config, db *database.DB, store 
 		protect("GET /deployments", h.Deployments)
 		protect("GET /deployments/kit.zip", handlers.DownloadKit)
 		protect("POST /repos/{owner}/{name}/cloudflare", connected(h.Connect))
+		protect("POST /repos/{owner}/{name}/cloudflare/check", connected(h.CheckDeployment))
 		protect("GET /repos/{owner}/{name}/actions", connected(h.Page))
 		protect("POST /api/v1/repos/{owner}/{name}/actions/{workflow}/policy", connected(h.Mutate))
 		protect("POST /api/v1/repos/{owner}/{name}/actions/{workflow}", connected(h.Mutate))

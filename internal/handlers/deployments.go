@@ -51,18 +51,18 @@ func (h Actions) Deployments(w http.ResponseWriter, r *http.Request) {
 			if wf != 0 {
 				data["Project"], data["Policy"] = project, p
 				data["Endpoint"] = fmt.Sprintf("/api/v1/repos/%s/actions/%d", selected.FullName, wf)
-				history, err := h.Service.History(ctx, selected.ID, wf)
+				history, err := h.Service.CloudHistory(ctx, selected.ID, p.ID)
 				if err != nil {
 					http.Error(w, "History unavailable", 503)
 					return
 				}
 				data["History"] = history
-				active, err := h.Service.Active(ctx, p.ID)
+				active, err := h.Service.LatestRelease(ctx, p.ID)
 				if err != nil {
 					http.Error(w, "Release history unavailable", 503)
 					return
 				}
-				data["Active"] = active
+				data["Active"], data["Latest"] = active.ID, active
 				if p.Ready && control.CanRun(user.Role, p.Kind, selected) {
 					d, err := control.Inspect(ctx, h.Service.Client(ctx, user.OAuthToken), selected, wf)
 					data["Head"], data["CanRun"] = d.Head, err == nil && p.Matches(d)
@@ -101,4 +101,40 @@ func DownloadKit(w http.ResponseWriter, r *http.Request) {
 	if err := cf.WriteKit(w); err != nil {
 		return
 	}
+}
+
+// CheckDeployment compares a fresh probe with the version visible to the user.
+// No caller-supplied URL or token reaches the Worker.
+func (h Actions) CheckDeployment(w http.ResponseWriter, r *http.Request) {
+	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
+	defer cancel()
+	r.Body = http.MaxBytesReader(w, r.Body, 1024)
+	if r.ParseForm() != nil {
+		http.Error(w, "Invalid check", 400)
+		return
+	}
+	repo := auth.Repository(ctx)
+	_, p, project, err := h.Service.Project(ctx, repo.ID)
+	if err != nil {
+		http.Error(w, "Project unavailable", 503)
+		return
+	}
+	if !p.Ready || p.ID != r.PostForm.Get("policy") {
+		http.Error(w, "Connection changed. Refresh this page.", 409)
+		return
+	}
+	current, err := h.Service.LatestRelease(ctx, p.ID)
+	if err != nil {
+		http.Error(w, "Release history unavailable", 503)
+		return
+	}
+	if current.ID == "" || current.ID != r.PostForm.Get("release") || current.Version != r.PostForm.Get("version") {
+		http.Error(w, "Recorded version changed. Refresh this page.", 409)
+		return
+	}
+	if h.Service.CheckRelease(ctx, project, current) != nil {
+		http.Error(w, "Could not verify the release, Worker version and all service checks. Review Cloudflare before restoring.", 409)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }

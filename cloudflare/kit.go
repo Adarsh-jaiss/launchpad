@@ -89,9 +89,10 @@ type Observation struct {
 	Checks  []bool `json:"checks"`
 }
 type Restore struct {
-	Expected string `json:"expected"`
-	Target   string `json:"target"`
-	Version  string `json:"version"`
+	Expected        string `json:"expected"`
+	ExpectedVersion string `json:"expected_version"`
+	Target          string `json:"target"`
+	Version         string `json:"version"`
 }
 
 func (c Client) Observe(ctx context.Context, p Project, release string) (Observation, error) {

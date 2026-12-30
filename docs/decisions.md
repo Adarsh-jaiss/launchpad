@@ -89,3 +89,7 @@ Migration 007 stores service identity by numeric repository ID and a stable slug
 ## 22. Keep GitHub deployment reports separate from observed releases
 
 Each repository and GitHub environment pair belongs to at most one service, including archived services. A shared environment alone cannot reliably identify which monorepo service changed. The OAuth poller leases a due environment, reads a bounded window outside the transaction and applies a complete snapshot under the same lease. A newer reported timestamp and status ID prevent a delayed result from regressing state. Failed checks retain prior data. The registry excludes GitHub payloads, log URLs and target URLs. These reports never update the Cloudflare release table. See [coverage limits](services.md).
+
+## 23. Bind rollback to the observed Worker version
+
+The application release ID can stay constant while a different Worker version is serving requests. Resolve the last successful observation, compare both identifiers with the live endpoint and pass the expected version to the protected workflow. Repeat the comparison before Wrangler runs. This narrows the race with external deployments. It cannot atomically prevent another operator from deploying during rollback. The on-demand check uses the stored project and sends no credentials. It never changes recorded observations. Restore history resolves the original deployment's source commit separately from the workflow revision.

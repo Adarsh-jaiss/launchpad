@@ -81,3 +81,37 @@ func TestStoreEncryptedCloudflareSecret(t *testing.T) {
 		t.Fatal(calls, err)
 	}
 }
+
+func TestCheckReleaseRequiresVersionAndAllChecks(t *testing.T) {
+	want := CloudRelease{ID: planID, Version: policyID}
+	project := cf.Project{Name: "lp-8-web", Subdomain: "staging", Services: []cf.Service{{}, {}}}
+	for _, tc := range []struct {
+		release, version, checks string
+		ok                       bool
+	}{
+		{planID, policyID, "true,true", true},
+		{planID, planID, "true,true", false},
+		{policyID, policyID, "true,true", false},
+		{planID, policyID, "true,false", false},
+		{planID, policyID, "true", false},
+	} {
+		s := Service{Edge: cf.Client{Transport: transport(func(r *http.Request) (*http.Response, error) {
+			if r.URL.String() != "https://lp-8-web.staging.workers.dev/.well-known/launchpad" || r.Method != "GET" || r.Header.Get("Authorization") != "" {
+				t.Fatal("invalid probe", r.URL)
+			}
+			return response(r, 200, `{"release":"`+tc.release+`","version":"`+tc.version+`","checks":[`+tc.checks+`]}`)
+		})}}
+		if err := s.CheckRelease(t.Context(), project, want); (err == nil) != tc.ok {
+			t.Errorf("%+v got %v", tc, err)
+		}
+	}
+}
+
+func TestRestoreDispatchIncludesRecordedCurrentVersion(t *testing.T) {
+	d := Definition{Restore: &cf.Restore{Expected: planID, ExpectedVersion: policyID}}
+	body := cloudInputs(Request{ID: policyID}, d)
+	var fields map[string]string
+	if json.Unmarshal([]byte(body["restore"]), &fields) != nil || fields["expected_version"] != policyID || fields["expected"] != planID {
+		t.Fatal("missing version guard")
+	}
+}

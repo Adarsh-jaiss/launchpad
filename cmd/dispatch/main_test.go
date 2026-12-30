@@ -90,7 +90,7 @@ func TestOAuthRouter(t *testing.T) {
 	}{
 		{"POST", "/api/v1/webhooks/github", 404}, {"POST", "/api/v1/repos/a/b/actions/1", 401},
 		{"POST", "/api/v1/repos/a/b/actions/1/policy", 401}, {"GET", "/api/v1/repos/a/b/requests/1", 401},
-		{"GET", "/services", 303}, {"GET", "/services/1", 303}, {"GET", "/services/new", 303}, {"POST", "/repos/a/b/services", 303},
+		{"POST", "/repos/a/b/cloudflare/check", 303}, {"GET", "/services", 303}, {"GET", "/services/1", 303}, {"GET", "/services/new", 303}, {"POST", "/repos/a/b/services", 303},
 		{"GET", "/repos/a/b/actions", 303}, {"POST", "/repos/a/b/dispatch", 404},
 	} {
 		w = httptest.NewRecorder()

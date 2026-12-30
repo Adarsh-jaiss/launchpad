@@ -30,6 +30,14 @@ Add an optional `LAUNCHPAD_RUNTIME` secret directly to the GitHub environment. I
 - **Workers KV** caches eligible anonymous GETs under `/static/` and R2-backed `/assets/` per release. Responses must be public, have a supported media type, an explicit max-age of at least 60 seconds and a known size up to 1 MiB. TTL is capped at 300 seconds. Cookies, authorization, query strings, ranges, conditional validators, Vary and Set-Cookie bypass lookup or storage. Keep personalized data out of these paths.
 - **R2** reserves `/assets/` and uploads supported files from `launchpad-public/` under the release ID. Treat every file there as public and trusted. Keep earlier release objects while those versions remain restore targets. The Worker exposes reads only.
 
+## Check a deployed version
+
+For a previously connected repository, use **Connection settings → Download current workflow kit**. Review the changes and update `cloudflare/deploy.mjs` on the protected branch before the next operation. The script now requires the expected Worker version for restores. The original kit fails the exact-content check.
+
+**Last verified release** shows the recorded release ID, original source SHA, Worker version and observation time. Use **Check now** to compare a fresh probe with these recorded values. Every service check must pass and both the release ID and Worker version must match. The check never rewrites history. After a failure, inspect the Worker before continuing. A later deployment or configuration change can invalidate an earlier check.
+
+Recent requests show the requesting user and workflow revision. **Verification details** shows the original source SHA after a restore, even if the workflow itself ran at a newer commit. The current connection displays the latest 30 deployment or restore requests.
+
 ## Rehearse a restore
 
 Deploy two distinguishable revisions. Record each GitHub run and inspect `GET /.well-known/launchpad` for the release ID, [Worker version](https://developers.cloudflare.com/workers/runtime-apis/bindings/version-metadata/) and one true result per service. Check app behavior, assets and database compatibility. In **Release history**, expand **Roll back to this release** on the earlier successful deployment, supply a reason and type the displayed `RESTORE` confirmation. Approve the run and verify the original version, release ID and service behavior again.

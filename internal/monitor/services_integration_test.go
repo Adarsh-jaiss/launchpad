@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/adarsh-jaiss/launchpad/internal/auth"
+	"github.com/adarsh-jaiss/launchpad/internal/control"
 	gh "github.com/adarsh-jaiss/launchpad/internal/github"
 )
 
@@ -95,5 +96,40 @@ func TestServiceRegistryAndGitHubHistory(t *testing.T) {
 	var events int
 	if err = db.Pool.QueryRow(ctx, `SELECT count(*) FROM audit_logs WHERE action LIKE 'service.%' AND actor_id=7`).Scan(&events); err != nil || events != 5 {
 		t.Fatal("audit", events, err)
+	}
+}
+
+func TestCloudflareRestoreRecordsSourceRevision(t *testing.T) {
+	ctx := t.Context()
+	db := isolatedDB(t)
+	_, err := db.Pool.Exec(ctx, `INSERT INTO users(id,login,oauth_token) VALUES(7,'dev','encrypted');
+        INSERT INTO workflow_policies(id,repo_id,workflow_id,full_name,branch,path,blob,kind,approved_by,project,cloud_ready)
+        VALUES ('00000000-0000-0000-0000-000000000001',10,42,'acme/web','main','wf.yml','blob','cloudflare',7,'{}',true);
+        INSERT INTO action_requests(id,actor_id,connection_id,repo_id,workflow_id,policy_id,client_key,action,head_sha,command,state)
+        VALUES ('00000000-0000-0000-0000-000000000002',7,1,10,42,'00000000-0000-0000-0000-000000000001','deploy','deploy','original','{}','succeeded'),
+               ('00000000-0000-0000-0000-000000000003',7,1,10,42,'00000000-0000-0000-0000-000000000001','restore','restore','updated','{}','succeeded');
+        INSERT INTO cloudflare_releases(request_id,policy_id,release_id,worker_version,observed_at)
+        SELECT id,policy_id,'00000000-0000-0000-0000-000000000002','00000000-0000-0000-0000-000000000004',
+        CASE WHEN action='deploy' THEN now()-interval '1 day' ELSE now() END FROM action_requests;`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const policy = "00000000-0000-0000-0000-000000000001"
+	service := control.Service{DB: db.Pool}
+	current, err := service.LatestRelease(ctx, policy)
+	if err != nil || current.SHA != "original" {
+		t.Fatal(current, err)
+	}
+	history, err := service.CloudHistory(ctx, 10, policy)
+	if err != nil || len(history) != 2 {
+		t.Fatal(history, err)
+	}
+	for _, item := range history {
+		if item.Release.SHA != current.SHA || item.Release.Version != current.Version || item.Login != "dev" {
+			t.Fatalf("wrong release metadata %+v", item)
+		}
+	}
+	if other, err := service.CloudHistory(ctx, 11, policy); err != nil || len(other) != 0 {
+		t.Fatal("out of scope history", err)
 	}
 }
