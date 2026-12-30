@@ -201,7 +201,7 @@ func TestResolveUserScopeAndFeature(t *testing.T) {
 	}}
 	for i, account := range []string{"", strings.Repeat("a", 32), ""} {
 		db.ExpectQuery("SELECT u.login.*JOIN role_bindings").WithArgs(int64(4)).WillReturnRows(
-			db.NewRows([]string{"login", "name", "avatar", "token", "role", "account", "ids"}).AddRow("dev", "", "", encrypted, "admin", account, []int64{5, 6}))
+			db.NewRows([]string{"login", "name", "avatar", "token", "role", "account", "workflow", "ids"}).AddRow("dev", "", "", encrypted, "admin", account, false, []int64{5, 6}))
 		u, err := a.ResolveUser(t.Context(), 4, key)
 		if err != nil {
 			t.Fatal(err)

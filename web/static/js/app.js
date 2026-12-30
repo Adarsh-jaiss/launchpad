@@ -273,6 +273,67 @@ document.addEventListener("input", event => {
     document.querySelector("[data-empty-events]").hidden = rows.some(row => !row.hidden);
 });
 
+function refreshServiceChoices(form, removed = -1) {
+    const services = [...form.querySelectorAll(".service-editor")];
+    for (const select of form.querySelectorAll("select[name=env_service]")) {
+        const previous = select.value;
+        const position = Number(previous);
+        select.replaceChildren(...services.map((service,i) => {
+            const directory = service.querySelector("[name=directory]").value;
+            const route = service.querySelector("[name=prefix]").value;
+            return new Option(directory + " · " + route, String(i));
+        }));
+        if (removed >= 0 && position === removed || previous === "" && select.dataset.initialized) {
+            select.prepend(new Option("Choose a service", ""));
+            select.value = "";
+        } else {
+            select.value = String(removed >= 0 && position > removed ? position-1 : position);
+        }
+        select.dataset.initialized = "1";
+    }
+}
+document.addEventListener("click", event => {
+    const button = event.target.closest("[data-add-variable], [data-remove-variable]");
+    if (!button) return;
+    const form = button.form;
+    const rows = form.querySelector("[data-variables]");
+    if (button.hasAttribute("data-remove-variable")) {
+        button.closest(".variable-editor").remove();
+    } else if (rows.children.length < 32) {
+        rows.append(form.querySelector("[data-variable-template]").content.cloneNode(true));
+        refreshServiceChoices(form);
+        rows.lastElementChild.querySelector("[name=env_name]").focus();
+    }
+    form.querySelector("[data-add-variable]").disabled = rows.children.length >= 32;
+});
+document.addEventListener("submit", async event => {
+    const form = event.target;
+    if (!form.matches("[data-secret]")) return;
+    event.preventDefault();
+    if (form.dataset.busy) return;
+    const label = form.querySelector("[role=alert]");
+    const secretField = form.querySelector("input[type=password]");
+    const remove = event.submitter?.value === "remove";
+    if (form.hasAttribute("data-sample")) {
+        secretField.value = "";
+        label.textContent = "Preview only · no secrets changed.";
+        return;
+    }
+    if (remove && !window.confirm("Remove " + form.elements.env_name.value + " from GitHub? Its value cannot be recovered.")) return;
+    const body = new URLSearchParams(new FormData(form,event.submitter));
+    if (remove) body.delete("env_value");
+    secretField.value = "";
+    form.dataset.busy = "1";
+    label.textContent = "Updating GitHub secrets…";
+    try {
+        const res = await fetch(form.action,{method:"POST",body,redirect:"error"});
+        if (res.status === 204) { location.reload(); return; }
+        label.textContent = res.headers.get("Content-Type")?.includes("application/json")
+            ? (await res.json()).message : "Check repository access before retrying.";
+    } catch { label.textContent = "Update unconfirmed. Check GitHub before retrying."; }
+    finally { delete form.dataset.busy; }
+});
+
 function drawRoutes(form) {
     const count = form.querySelectorAll(".service-editor").length;
     document.querySelector("[data-service-count]").textContent = count + (count === 1 ? " service" : " services");
@@ -285,6 +346,7 @@ document.addEventListener("click", event => {
     if (!button) return;
     const form = button.form;
     const services = form.querySelector("[data-services]");
+    const removed = [...services.children].indexOf(button.closest(".service-editor"));
     if (button.hasAttribute("data-remove-service")) {
         button.closest(".service-editor").remove();
     } else if (services.children.length < 6) {
@@ -302,35 +364,43 @@ document.addEventListener("click", event => {
         row.append(remove);
         services.append(row);
     }
+    refreshServiceChoices(form,removed);
     drawRoutes(form);
 });
 document.addEventListener("change", event => {
-    if (event.target.closest("[data-cloud]")) drawRoutes(event.target.form);
+    if (event.target.closest("[data-cloud]")) {
+        if (event.target.matches("[name=directory],[name=prefix]")) refreshServiceChoices(event.target.form);
+        drawRoutes(event.target.form);
+    }
 });
 document.addEventListener("submit", async event => {
     const form = event.target;
     if (!form.matches("[data-cloud]")) return;
     event.preventDefault();
     const label = form.querySelector("[role=alert]");
+    if (form.dataset.busy) return;
     if (form.hasAttribute("data-sample")) {
         const routes = [...form.querySelectorAll(".service-editor")].map(row =>
             row.querySelector("[name=prefix]").value + " → " + row.querySelector("[name=directory]").value + ":" + row.querySelector("[name=port]").value);
         label.style.color = "var(--color-accent)";
-        label.textContent = "Preview only · " + routes.join(" · ") + ". No resources were created.";
+        const variables = form.querySelectorAll("[name=env_value]");
+        variables.forEach(field => field.value = "");
+        label.textContent = "Preview only · " + routes.join(" · ") + " · " + variables.length + " variables. No commit or deployment was made.";
         return;
     }
-    const submit = event.submitter;
+    const submit = event.submitter || form.querySelector("button.btn-primary");
     submit.disabled = true;
-    label.textContent = "Checking GitHub and Cloudflare access…";
+    form.dataset.busy = "1";
+    label.textContent = "Checking the branch, installing the workflow and queuing deployment…";
     try {
         const body = new URLSearchParams(new FormData(form));
-        form.elements.token.value = "";
+        form.querySelectorAll("input[type=password]").forEach(field => field.value = "");
         const response = await fetch(form.action, {method: "POST", body, redirect: "error"});
-        if (response.status === 204) { location.reload(); return; }
+        if (response.status === 202) { location.reload(); return; }
         label.textContent = response.headers.get("Content-Type")?.includes("application/json")
             ? (await response.json()).message : "Unable to connect. Check your session.";
     } catch { label.textContent = "Connection interrupted. Check GitHub settings before retrying."; }
-    finally { submit.disabled = false; }
+    finally { delete form.dataset.busy; submit.disabled = false; }
 });
 
 // Service registration and filtering work in both the live and portable UI.

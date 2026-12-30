@@ -82,7 +82,7 @@ func TestCloudflareDefaultBlocksControlAndQueuedDispatch(t *testing.T) {
 	p := cf.Project{Account: strings.Repeat("a", 32)}
 	for _, account := range []string{"", strings.Repeat("b", 32)} {
 		u.CloudflareAccount = account
-		if err := s.Connect(t.Context(), u, repo, p, "valid-looking-token-example"); !errors.Is(err, ErrDenied) {
+		if _, err := s.InstallAndDeploy(t.Context(), u, repo, p, nil); !errors.Is(err, ErrDenied) {
 			t.Fatal("account mismatch accepted", err)
 		}
 	}

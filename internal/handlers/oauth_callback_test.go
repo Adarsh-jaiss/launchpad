@@ -61,3 +61,26 @@ func TestOAuthCallbackRecovery(t *testing.T) {
 		})
 	}
 }
+
+func TestWorkflowScopeOnlyOnBoundGrant(t *testing.T) {
+	cfg := auth.NewOAuthConfig("fixture", "fixture", "https://app.example")
+	cfg.Scopes = []string{"repo"}
+	m := auth.NewMiddleware(nil, make([]byte, 32), make([]byte, 32), true, nil)
+	h := &AuthHandler{oauthConfig: cfg, authMiddleware: m, secureCookies: true}
+	for _, flow := range []auth.OAuthState{{WorkflowUser: 7, RepoID: 51}, {}} {
+		w := httptest.NewRecorder()
+		h.begin(w, httptest.NewRequest("GET", "/auth/github", nil), flow)
+		target, err := w.Result().Location()
+		if err != nil {
+			t.Fatal(err)
+		}
+		scope := target.Query().Get("scope")
+		if (flow.WorkflowUser != 0 && (scope != "repo workflow" || w.Code != 303)) || (flow.WorkflowUser == 0 && (scope != "repo" || w.Code != 307)) {
+			t.Fatal("scope leaked", scope)
+		}
+		state, err := m.DecodeState(w.Result().Cookies()[0].Value)
+		if err != nil || state.State != target.Query().Get("state") || state.WorkflowUser != flow.WorkflowUser || state.RepoID != flow.RepoID {
+			t.Fatal("incorrect authorization binding")
+		}
+	}
+}

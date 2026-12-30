@@ -77,7 +77,7 @@ func TestStoreEncryptedCloudflareSecret(t *testing.T) {
 		}
 		return response(r, 204, "")
 	})})
-	if err = saveSecret(t.Context(), c, 10, token); err != nil || calls != 2 {
+	if err = uploadSecrets(t.Context(), c, 10, map[string]string{"LAUNCHPAD_CF_TOKEN": token}); err != nil || calls != 2 {
 		t.Fatal(calls, err)
 	}
 }

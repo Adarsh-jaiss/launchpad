@@ -116,3 +116,30 @@ test("restore requires both expected release and exact current Worker version",(
         assert.throws(()=>validateRestore({...restore,...change},current), /Invalid rollback/);
     }
 });
+
+test("only selected GitHub secrets reach their respective services",async()=>{
+    const {serviceEnvironment,runtimeBindings}=await import("./deploy.mjs");
+    const {containerEnvironment}=await import("./proxy.mjs");
+    const id="A".repeat(32)+"_";
+    const env={LP_VALUE_0:"first\nvalue", LP_VALUE_1:"second",LP_VALUE_2:"unused",CLOUDFLARE_API_TOKEN:"provider"};
+    const runtime=serviceEnvironment({services,variables:[id+"0_DATABASE_URL",id+"1_DATABASE_URL",""]},env);
+    assert.equal(runtime[0].DATABASE_URL,"first\nvalue");
+    assert.equal(runtime[1].DATABASE_URL,"second");
+    assert.deepEqual(Object.keys(env),["CLOUDFLARE_API_TOKEN"]);
+    assert.ok(!JSON.stringify(runtime).includes("provider"));
+    assert.ok(!JSON.stringify(runtime).includes("unused"));
+    const routing={};
+    const bindings=runtimeBindings(routing,runtime);
+    assert.ok(!JSON.stringify(routing).includes("first"));
+    const worker={ROUTING:routing,...bindings};
+    assert.deepEqual({...containerEnvironment(worker,0)},{DATABASE_URL:"first\nvalue"});
+    assert.deepEqual({...containerEnvironment(worker,1)},{DATABASE_URL:"second"});
+    assert.throws(()=>containerEnvironment({ROUTING:routing},0),/Missing service secret/);
+    assert.deepEqual(containerEnvironment({ROUTING:{},RUNTIME:'{"0":{"BASE_URL":"host"}}'},0),{BASE_URL:"host"});
+    for(const key of ["0_PORT","1_LAUNCHPAD_RELEASE","0_CLOUDFLARE_API_TOKEN","0_bad","2_UNDEFINED","0_X\nY"]){
+        assert.throws(()=>serviceEnvironment({services,variables:[id+key]},{LP_VALUE_0:"private"}),err=>!err.message.includes("private"));
+    }
+    assert.throws(()=>serviceEnvironment({services,variables:[id+"0_MISSING"]},{}),/Missing/);
+    assert.throws(()=>serviceEnvironment({services,variables:[id+"0_TOO_BIG"]},{LP_VALUE_0:"x".repeat(5001)}),/oversized/);
+    assert.throws(()=>serviceEnvironment({services,variables:[id+"0_KEY",id+"0_KEY"]},{LP_VALUE_0:"one",LP_VALUE_1:"two"}),/duplicate/);
+});

@@ -45,6 +45,7 @@ func TestIntegrationRoutes(t *testing.T) {
 	mux.HandleFunc("POST /integrations/cloudflare", auth.SameOrigin(origin, h.Integrations))
 	mux.HandleFunc("POST /repos/org/web/cloudflare", RequireCloudflare(h.Connect))
 	mux.HandleFunc("POST /repos/org/web/cloudflare/check", RequireCloudflare(h.CheckDeployment))
+	mux.HandleFunc("POST /repos/org/web/cloudflare/secrets", RequireCloudflare(h.ManageSecrets))
 	mux.HandleFunc("GET /deployments/kit.zip", RequireCloudflare(DownloadKit))
 	check := func(method, path, source, body string, code int) *httptest.ResponseRecorder {
 		t.Helper()
@@ -71,6 +72,7 @@ func TestIntegrationRoutes(t *testing.T) {
 	check("GET", "/deployments/kit.zip", "", "", 403)
 	check("POST", "/repos/org/web/cloudflare", origin, "", 403)
 	check("POST", "/repos/org/web/cloudflare/check", origin, "", 403)
+	check("POST", "/repos/org/web/cloudflare/secrets", origin, "operation=remove", 403)
 	check("POST", "/integrations/cloudflare", "https://other.example", "operation=disable", 403)
 	form := url.Values{"operation": {"connect"}, "account": {"invalid"}, "token": {"private-token-never-echo-this"}}
 	w := check("POST", "/integrations/cloudflare", origin, form.Encode(), 303)

@@ -36,8 +36,12 @@ func (h Actions) Deployments(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		}
-		data["Repo"], data["Slug"], data["Admin"] = selected, cf.Slug(selected.Name), user.Preview || user.Role == "admin" && selected.Admin && !selected.Archived
+		data["Repo"], data["Slug"], data["Admin"] = selected, cf.Slug(selected.Name), user.Preview || user.Role == "admin" && selected.Admin && selected.Push && !selected.Archived
+		if user.Preview {
+			data["SetupHead"] = "a83d67f"
+		}
 		if user.Preview && selected.ID == 102 {
+			data["Variables"] = []control.Variable{{Service: 0, Name: "API_URL"}, {Service: 1, Name: "DATABASE_URL"}}
 			sampleDeployment(data)
 		}
 		if !user.Preview {
@@ -48,6 +52,12 @@ func (h Actions) Deployments(w http.ResponseWriter, r *http.Request) {
 				http.Error(w, "Project unavailable", 503)
 				return
 			}
+			if wf == 0 && data["Admin"] == true && user.WorkflowAccess {
+				branch, err := control.ReviewedBranch(ctx, h.Service.Client(ctx, user.OAuthToken), selected)
+				if err == nil {
+					data["SetupHead"] = branch.GetCommit().GetSHA()
+				}
+			}
 			if wf != 0 {
 				if project.Account != user.CloudflareAccount {
 					data["OtherAccount"] = true
@@ -55,6 +65,10 @@ func (h Actions) Deployments(w http.ResponseWriter, r *http.Request) {
 					return
 				}
 				data["Project"], data["Policy"] = project, p
+				if p.Ready && data["Admin"] == true {
+					list, err := control.Variables(ctx, h.Service.Client(ctx, user.OAuthToken), selected.ID, p.ID, len(project.Services))
+					data["Variables"], data["SecretError"] = list, err != nil
+				}
 				data["Endpoint"] = fmt.Sprintf("/api/v1/repos/%s/actions/%d", selected.FullName, wf)
 				history, err := h.Service.CloudHistory(ctx, selected.ID, p.ID)
 				if err != nil {
@@ -80,11 +94,13 @@ func (h Actions) Deployments(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h Actions) Connect(w http.ResponseWriter, r *http.Request) {
-	ctx, cancel := context.WithTimeout(r.Context(), 22*time.Second)
+	ctx, cancel := context.WithTimeout(r.Context(), 75*time.Second)
 	defer cancel()
+	// Publishing can take multiple GitHub round trips including indexing a new workflow.
+	_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(80 * time.Second))
 	repo, user := auth.Repository(ctx), auth.UserFromContext(ctx)
-	r.Body = http.MaxBytesReader(w, r.Body, 16<<10)
-	if r.ParseForm() != nil || r.PostForm.Get("review") != "on" {
+	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
+	if r.ParseForm() != nil || len(r.URL.RawQuery) != 0 || r.PostForm.Get("review") != "on" {
 		h.writeError(w, r, 0, "workflow.connect", control.ErrInvalid)
 		return
 	}
@@ -93,11 +109,29 @@ func (h Actions) Connect(w http.ResponseWriter, r *http.Request) {
 		h.writeError(w, r, 0, "workflow.connect", control.ErrProject)
 		return
 	}
-	if err = h.Service.Connect(ctx, user, repo, project, r.PostForm.Get("token")); err != nil {
+	q, err := h.Service.InstallAndDeploy(ctx, user, repo, project, r.PostForm)
+	if err != nil {
 		h.writeError(w, r, 0, "workflow.connect", err)
 		return
 	}
-	w.WriteHeader(204)
+	w.Header().Set("Location", fmt.Sprintf("/api/v1/repos/%s/requests/%s", repo.FullName, q.ID))
+	w.WriteHeader(http.StatusAccepted)
+}
+
+func (h Actions) ManageSecrets(w http.ResponseWriter, r *http.Request) {
+	ctx, cancel := context.WithTimeout(r.Context(), 22*time.Second)
+	defer cancel()
+	r.Body = http.MaxBytesReader(w, r.Body, 160<<10)
+	if r.ParseForm() != nil || r.URL.RawQuery != "" || len(r.PostForm["operation"]) != 1 || len(r.PostForm["policy"]) != 1 {
+		h.writeError(w, r, 0, "workflow.secret", control.ErrInvalid)
+		return
+	}
+	err := h.Service.MutateSecret(ctx, auth.UserFromContext(ctx), auth.Repository(ctx), r.PostForm.Get("policy"), r.PostForm.Get("operation"), r.PostForm)
+	if err != nil {
+		h.writeError(w, r, 0, "workflow.secret", err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 func DownloadKit(w http.ResponseWriter, r *http.Request) {

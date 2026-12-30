@@ -50,10 +50,10 @@ func (a Access) ResolveUser(ctx context.Context, id int64, key []byte) (*Context
 	var encrypted string
 	var ids []int64
 	err := a.DB.QueryRow(ctx, `SELECT u.login, coalesce(u.name,''), coalesce(u.avatar_url,''), u.oauth_token,
- b.role, coalesce(u.cloudflare_account,''), ARRAY(
+ b.role, coalesce(u.cloudflare_account,''), coalesce('workflow'=ANY(string_to_array(u.token_scope,',')),false), ARRAY(
  SELECT github_repo_id FROM tracked_repos WHERE user_id=u.id AND github_repo_id IS NOT NULL ORDER BY added_at DESC,id DESC)
  FROM users u JOIN role_bindings b ON b.github_user_id=u.id WHERE u.id=$1`, id).
-		Scan(&u.Login, &u.Name, &u.AvatarURL, &encrypted, &u.Role, &u.CloudflareAccount, &ids)
+		Scan(&u.Login, &u.Name, &u.AvatarURL, &encrypted, &u.Role, &u.CloudflareAccount, &u.WorkflowAccess, &ids)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, ErrDenied
 	}

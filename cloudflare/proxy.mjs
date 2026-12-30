@@ -2,6 +2,17 @@
 const types = {css:"text/css",js:"text/javascript",png:"image/png",jpg:"image/jpeg",jpeg:"image/jpeg",webp:"image/webp",woff2:"font/woff2",ico:"image/x-icon",avif:"image/avif",svg:"image/svg+xml"};
 const limit = 1024 * 1024;
 
+export function containerEnvironment(env,index) {
+    const names=env.ROUTING.runtimeKeys;
+    if(!names)return JSON.parse(env.RUNTIME || "{}")[index] || {};
+    const values=Object.create(null);
+    for(const [name,binding] of Object.entries(names[index] || {})) {
+        if(!/^LP_RUNTIME_\d+$/.test(binding) || typeof env[binding]!=="string")throw new Error("Missing service secret");
+        values[name]=env[binding];
+    }
+    return values;
+}
+
 export function selectService(services,path) {
     let index = 0;
     services.forEach(({prefix},i) => {

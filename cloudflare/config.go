@@ -9,7 +9,11 @@ import (
 	"strings"
 )
 
+const MaxVariables = 32
+
 type Project struct {
+	// Only the names of managed secrets may be included in a dispatch.
+	Variables []string  `json:"variables"`
 	Name      string    `json:"name"`
 	Account   string    `json:"account"`
 	Subdomain string    `json:"subdomain"`

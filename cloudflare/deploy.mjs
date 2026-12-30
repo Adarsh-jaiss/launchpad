@@ -97,9 +97,45 @@ export async function observeRelease(endpoint,count,expected={},send=fetch){
     check(res.ok,identity+" is unavailable");
     return data;
 }
+// Values are supplied by the GitHub environment only. Never forward the
+// individual action inputs to Wrangler, Docker or the build context.
+export function serviceEnvironment(project,env) {
+    const runtime=Object.create(null);
+    const names=project.variables ?? [];
+    check(Array.isArray(names) && names.length<=32,"Invalid variable list");
+    for(let i=0;i<32;i++) {
+        const value=env["LP_VALUE_"+i];
+        delete env["LP_VALUE_"+i];
+        if(i>=names.length || names[i]==="")continue;
+        const match=typeof names[i]==="string" && /^[A-F0-9]{32}_([0-5])_([A-Z][A-Z0-9_]{0,63})$/.exec(names[i]);
+        check(match && project.services[Number(match[1])],"Invalid service variable");
+        const [,index,name]=match;
+        check(!/^(PORT$|LAUNCHPAD_|CLOUDFLARE_)/.test(name),"Reserved service variable");
+        const target=runtime[index]??=Object.create(null);
+        check(!Object.hasOwn(target,name) && typeof value==="string" && value.length>0 && Buffer.byteLength(value)<=5000,"Missing, duplicate or oversized GitHub environment secret");
+        target[name]=value;
+    }
+    return runtime;
+}
+// Give each managed value its own Worker secret. The public routing
+// configuration contains only the service, variable name and binding name.
+export function runtimeBindings(routing,runtime) {
+    const bindings={RUNTIME:"{}"};
+    routing.runtimeKeys={};
+    let slot=0;
+    for(const [index,values] of Object.entries(runtime)) {
+        const names=routing.runtimeKeys[index]={};
+        for(const [name,value] of Object.entries(values)) {
+            names[name]="LP_RUNTIME_"+slot++;
+            bindings[names[name]]=value;
+        }
+    }
+    return bindings;
+}
 export async function deploy(hosting){
     const p=hosting?.project ?? JSON.parse(process.env.LP_PROJECT || readFileSync("cloudflare/project.json","utf8"));
     const domain=hosting?.domain || "";
+    const runtime=hosting?.runtime ?? serviceEnvironment(p,process.env);
     validate(p,domain);
     const release=hosting ? randomUUID() : process.env.LP_RELEASE || randomUUID();
     const restore=hosting ? null : JSON.parse(process.env.LP_RESTORE || "null");
@@ -134,7 +170,6 @@ export async function deploy(hosting){
             const cfg=config(p,release,dir,"0".repeat(32),bucket,domain);
             for(const file of ["worker.mjs","proxy.mjs"])copyFileSync(join(kit,file),join(dir,file));
             writeFileSync(join(dir,"entry.mjs"),entry(p.services.length));
-            const runtime=hosting?.runtime ?? JSON.parse(process.env.LAUNCHPAD_RUNTIME||"{}");
             for(const [index,values] of Object.entries(runtime)){
                 check(/^[0-5]$/.test(index)&&p.services[index]&&values&&typeof values==="object"&&Object.values(values).every(v=>typeof v==="string"),"Invalid service environment");
             }
@@ -171,8 +206,9 @@ export async function deploy(hosting){
                 }
             }
             if(checkWorker)for (const c of cfg.containers)c.images.base={image:"registry.cloudflare.com/"+p.account+"/fixture@sha256:"+"a".repeat(64)};
+            const bindings=hosting?{RUNTIME:JSON.stringify(runtime)}:runtimeBindings(cfg.vars.ROUTING,runtime);
             writeFileSync(join(dir,"wrangler.json"),JSON.stringify(cfg));
-            writeFileSync(join(dir,"runtime.json"),JSON.stringify({RUNTIME:JSON.stringify(runtime)}),{mode:0o600});
+            writeFileSync(join(dir,"runtime.json"),JSON.stringify(bindings),{mode:0o600});
             wrangler("deploy","--config","wrangler.json","--secrets-file","runtime.json",...(dry?["--dry-run"]:[]));
             if(dry)return;
         }

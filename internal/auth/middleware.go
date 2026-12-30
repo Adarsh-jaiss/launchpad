@@ -32,6 +32,7 @@ type ContextUser struct {
 	Connected         map[int64]bool
 	Tracked           []models.TrackedRepo `json:"-"`
 	CloudflareAccount string               `json:"-"`
+	WorkflowAccess    bool                 `json:"-"`
 	githubTime        time.Duration
 }
 
@@ -173,7 +174,10 @@ func (m *Middleware) Revoke(r *http.Request) error {
 }
 
 // OAuthState holds the short-lived PKCE exchange credentials.
-type OAuthState struct{ State, Verifier string }
+type OAuthState struct {
+	State, Verifier      string
+	WorkflowUser, RepoID int64
+}
 
 // EncodeState protects the verifier and enforces expiry independently of browser behavior.
 func (m *Middleware) EncodeState(v OAuthState) (string, error) {

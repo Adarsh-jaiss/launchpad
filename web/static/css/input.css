@@ -456,3 +456,6 @@ a.registry-row:hover,.report-line summary:hover { background:#f8f8ff; }
 .release-snapshot code,.release-evidence code { overflow-wrap:anywhere; }
 .release-snapshot [role=status] { flex:1 1 165px; }
 .release-evidence { font-size:13px; }
+
+.variable-editor { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.2fr) minmax(0,1.3fr) auto; gap:10px; align-items:end; }
+@media(max-width:850px){ .variable-editor { grid-template-columns:1fr; } }

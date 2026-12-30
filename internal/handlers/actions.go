@@ -151,9 +151,11 @@ func (h Actions) writeError(w http.ResponseWriter, r *http.Request, wf int64, ac
 		status, code, msg = 403, "denied", err.Error()
 	case errors.Is(err, control.ErrStale):
 		status, code, msg = 409, "stale", err.Error()
-	case errors.Is(err, control.ErrConflict):
+	case errors.Is(err, control.ErrConflict), errors.Is(err, control.ErrSecretBusy):
 		status, code, msg = 409, "conflict", err.Error()
-	case errors.Is(err, control.ErrAccount), errors.Is(err, control.ErrKit), errors.Is(err, control.ErrSecret), errors.Is(err, control.ErrProject):
+	case errors.Is(err, control.ErrVariables), errors.Is(err, control.ErrEnvironment), errors.Is(err, control.ErrFileConflict),
+		errors.Is(err, control.ErrBranch), errors.Is(err, control.ErrPublish), errors.Is(err, control.ErrIndexing), errors.Is(err, control.ErrQueue),
+		errors.Is(err, control.ErrDockerfile), errors.Is(err, control.ErrAccount), errors.Is(err, control.ErrKit), errors.Is(err, control.ErrSecret), errors.Is(err, control.ErrProject):
 		status, code, msg = 422, "connection", err.Error()
 	case errors.Is(err, control.ErrInvalid):
 		status, code, msg = 422, "invalid", err.Error()

@@ -49,7 +49,39 @@ jobs:
       - name: Publish and verify every service
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.LAUNCHPAD_CF_TOKEN }}
-          LAUNCHPAD_RUNTIME: ${{ secrets.LAUNCHPAD_RUNTIME }}
+          # Only the selected, prefixed environment secrets reach this step.
+          LP_VALUE_0: ${{ secrets[format('LAUNCHPAD_ENV_{0}', fromJSON(inputs.project).variables[0])] }}
+          LP_VALUE_1: ${{ secrets[format('LAUNCHPAD_ENV_{0}', fromJSON(inputs.project).variables[1])] }}
+          LP_VALUE_2: ${{ secrets[format('LAUNCHPAD_ENV_{0}', fromJSON(inputs.project).variables[2])] }}
+          LP_VALUE_3: ${{ secrets[format('LAUNCHPAD_ENV_{0}', fromJSON(inputs.project).variables[3])] }}
+          LP_VALUE_4: ${{ secrets[format('LAUNCHPAD_ENV_{0}', fromJSON(inputs.project).variables[4])] }}
+          LP_VALUE_5: ${{ secrets[format('LAUNCHPAD_ENV_{0}', fromJSON(inputs.project).variables[5])] }}
+          LP_VALUE_6: ${{ secrets[format('LAUNCHPAD_ENV_{0}', fromJSON(inputs.project).variables[6])] }}
+          LP_VALUE_7: ${{ secrets[format('LAUNCHPAD_ENV_{0}', fromJSON(inputs.project).variables[7])] }}
+          LP_VALUE_8: ${{ secrets[format('LAUNCHPAD_ENV_{0}', fromJSON(inputs.project).variables[8])] }}
+          LP_VALUE_9: ${{ secrets[format('LAUNCHPAD_ENV_{0}', fromJSON(inputs.project).variables[9])] }}
+          LP_VALUE_10: ${{ secrets[format('LAUNCHPAD_ENV_{0}', fromJSON(inputs.project).variables[10])] }}
+          LP_VALUE_11: ${{ secrets[format('LAUNCHPAD_ENV_{0}', fromJSON(inputs.project).variables[11])] }}
+          LP_VALUE_12: ${{ secrets[format('LAUNCHPAD_ENV_{0}', fromJSON(inputs.project).variables[12])] }}
+          LP_VALUE_13: ${{ secrets[format('LAUNCHPAD_ENV_{0}', fromJSON(inputs.project).variables[13])] }}
+          LP_VALUE_14: ${{ secrets[format('LAUNCHPAD_ENV_{0}', fromJSON(inputs.project).variables[14])] }}
+          LP_VALUE_15: ${{ secrets[format('LAUNCHPAD_ENV_{0}', fromJSON(inputs.project).variables[15])] }}
+          LP_VALUE_16: ${{ secrets[format('LAUNCHPAD_ENV_{0}', fromJSON(inputs.project).variables[16])] }}
+          LP_VALUE_17: ${{ secrets[format('LAUNCHPAD_ENV_{0}', fromJSON(inputs.project).variables[17])] }}
+          LP_VALUE_18: ${{ secrets[format('LAUNCHPAD_ENV_{0}', fromJSON(inputs.project).variables[18])] }}
+          LP_VALUE_19: ${{ secrets[format('LAUNCHPAD_ENV_{0}', fromJSON(inputs.project).variables[19])] }}
+          LP_VALUE_20: ${{ secrets[format('LAUNCHPAD_ENV_{0}', fromJSON(inputs.project).variables[20])] }}
+          LP_VALUE_21: ${{ secrets[format('LAUNCHPAD_ENV_{0}', fromJSON(inputs.project).variables[21])] }}
+          LP_VALUE_22: ${{ secrets[format('LAUNCHPAD_ENV_{0}', fromJSON(inputs.project).variables[22])] }}
+          LP_VALUE_23: ${{ secrets[format('LAUNCHPAD_ENV_{0}', fromJSON(inputs.project).variables[23])] }}
+          LP_VALUE_24: ${{ secrets[format('LAUNCHPAD_ENV_{0}', fromJSON(inputs.project).variables[24])] }}
+          LP_VALUE_25: ${{ secrets[format('LAUNCHPAD_ENV_{0}', fromJSON(inputs.project).variables[25])] }}
+          LP_VALUE_26: ${{ secrets[format('LAUNCHPAD_ENV_{0}', fromJSON(inputs.project).variables[26])] }}
+          LP_VALUE_27: ${{ secrets[format('LAUNCHPAD_ENV_{0}', fromJSON(inputs.project).variables[27])] }}
+          LP_VALUE_28: ${{ secrets[format('LAUNCHPAD_ENV_{0}', fromJSON(inputs.project).variables[28])] }}
+          LP_VALUE_29: ${{ secrets[format('LAUNCHPAD_ENV_{0}', fromJSON(inputs.project).variables[29])] }}
+          LP_VALUE_30: ${{ secrets[format('LAUNCHPAD_ENV_{0}', fromJSON(inputs.project).variables[30])] }}
+          LP_VALUE_31: ${{ secrets[format('LAUNCHPAD_ENV_{0}', fromJSON(inputs.project).variables[31])] }}
           LP_PROJECT: ${{ inputs.project }}
           LP_RELEASE: ${{ inputs.request_id }}
           LP_RESTORE: ${{ inputs.restore }}

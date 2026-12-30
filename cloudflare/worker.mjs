@@ -1,5 +1,5 @@
 import { DurableObject } from "cloudflare:workers";
-import { proxy } from "./proxy.mjs";
+import { proxy,containerEnvironment } from "./proxy.mjs";
 
 export default {
     async fetch(request,env,ctx){
@@ -17,9 +17,9 @@ export class Application extends DurableObject {
         const instance=this.ctx.container;
         const config=this.env.ROUTING.services[this.index];
         if(!instance.running){
-            const runtime=JSON.parse(this.env.RUNTIME || "{}");
+            const runtime=containerEnvironment(this.env,this.index);
             instance.start({image:instance.images.base,instance:"lite",enableInternet:true,
-                env:{...runtime[this.index],PORT:String(config.port),LAUNCHPAD_RELEASE:this.env.ROUTING.release}});
+                env:{...runtime,PORT:String(config.port),LAUNCHPAD_RELEASE:this.env.ROUTING.release}});
             this.ctx.waitUntil(instance.monitor().catch(()=>{}));
         }
         await instance.setInactivityTimeout(180000);

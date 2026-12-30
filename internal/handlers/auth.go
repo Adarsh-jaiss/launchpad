@@ -5,9 +5,11 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -53,6 +55,21 @@ func (h *AuthHandler) LoginPage(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *AuthHandler) BeginOAuth(w http.ResponseWriter, r *http.Request) {
+	h.begin(w, r, auth.OAuthState{})
+}
+
+// BeginWorkflowGrant is a separate same-origin action. Ordinary repo access
+// and read-only installations never request permission to edit workflows.
+func (h *AuthHandler) BeginWorkflowGrant(w http.ResponseWriter, r *http.Request) {
+	u, repo := auth.UserFromContext(r.Context()), auth.Repository(r.Context())
+	if !u.CloudflareEnabled() || u.Role != "admin" || !repo.Admin || !repo.Push || repo.Archived || !u.Connected[repo.ID] {
+		http.Error(w, "Repository administrator required", 403)
+		return
+	}
+	h.begin(w, r, auth.OAuthState{WorkflowUser: u.ID, RepoID: repo.ID})
+}
+
+func (h *AuthHandler) begin(w http.ResponseWriter, r *http.Request, flow auth.OAuthState) {
 	w.Header().Set("Cache-Control", "no-store")
 	state, err := generateState()
 	if err != nil {
@@ -62,7 +79,8 @@ func (h *AuthHandler) BeginOAuth(w http.ResponseWriter, r *http.Request) {
 	}
 
 	verifier := oauth2.GenerateVerifier()
-	encoded, err := h.authMiddleware.EncodeState(auth.OAuthState{State: state, Verifier: verifier})
+	flow.State, flow.Verifier = state, verifier
+	encoded, err := h.authMiddleware.EncodeState(flow)
 	if err != nil {
 		http.Error(w, "could not initiate sign in", 500)
 		return
@@ -77,8 +95,13 @@ func (h *AuthHandler) BeginOAuth(w http.ResponseWriter, r *http.Request) {
 		SameSite: http.SameSiteLaxMode,
 	})
 
-	url := h.oauthConfig.AuthCodeURL(state, oauth2.S256ChallengeOption(verifier))
-	http.Redirect(w, r, url, http.StatusTemporaryRedirect)
+	config := *h.oauthConfig
+	status := http.StatusTemporaryRedirect
+	if flow.WorkflowUser != 0 {
+		config.Scopes = []string{"repo", "workflow"}
+		status = http.StatusSeeOther
+	}
+	http.Redirect(w, r, config.AuthCodeURL(state, oauth2.S256ChallengeOption(verifier)), status)
 }
 
 func (h *AuthHandler) Callback(w http.ResponseWriter, r *http.Request) {
@@ -126,6 +149,10 @@ func (h *AuthHandler) Callback(w http.ResponseWriter, r *http.Request) {
 	// Exchange code for token
 	code := r.URL.Query().Get("code")
 	if code == "" || r.URL.Query().Has("error") {
+		if exchange.WorkflowUser != 0 {
+			http.Redirect(w, r, fmt.Sprintf("/deployments?repo=%d", exchange.RepoID), 303)
+			return
+		}
 		http.Redirect(w, r, "/login", http.StatusSeeOther)
 		return
 	}
@@ -146,6 +173,35 @@ func (h *AuthHandler) Callback(w http.ResponseWriter, r *http.Request) {
 	}
 
 	actor = ghUser.ID
+	if exchange.WorkflowUser != 0 {
+		scope, _ := token.Extra("scope").(string)
+		granted := strings.Fields(strings.ReplaceAll(scope, ",", " "))
+		if !h.access.OAuth || actor != exchange.WorkflowUser || !slices.Contains(granted, "workflow") || !slices.Contains(granted, "repo") {
+			http.Error(w, "GitHub workflow permission was not granted for this account.", 403)
+			return
+		}
+		h.authMiddleware.RequireAuth(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			current := auth.UserFromContext(r.Context())
+			if current.ID != actor || current.Role != "admin" || !current.CloudflareEnabled() || !current.Connected[exchange.RepoID] {
+				http.Error(w, "GitHub account or repository changed", 403)
+				return
+			}
+			ciphertext, err := auth.EncryptToken(token.AccessToken, h.encryptionKey)
+			if err != nil {
+				http.Error(w, "Could not save GitHub authorization", 503)
+				return
+			}
+			tag, err := h.access.DB.Exec(r.Context(), `UPDATE users SET oauth_token=$2,token_scope='repo,workflow',updated_at=now()
+ WHERE id=$1 AND cloudflare_account=$3`, actor, ciphertext, current.CloudflareAccount)
+			if err != nil || tag.RowsAffected() != 1 {
+				http.Error(w, "Could not save GitHub authorization", 503)
+				return
+			}
+			outcome = "succeeded"
+			http.Redirect(w, r, fmt.Sprintf("/deployments?repo=%d", exchange.RepoID), 303)
+		})).ServeHTTP(w, r)
+		return
+	}
 	if _, _, err = h.access.Resolve(ctx, actor, token.AccessToken); err != nil {
 		if errors.Is(err, auth.ErrDenied) {
 			http.Error(w, "access denied", http.StatusForbidden)

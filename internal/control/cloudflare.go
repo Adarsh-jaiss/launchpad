@@ -2,10 +2,9 @@ package control
 
 import (
 	"context"
-	"crypto/rand"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"net/url"
 	"strings"
 	"time"
 
@@ -14,14 +13,13 @@ import (
 	gh "github.com/adarsh-jaiss/launchpad/internal/github"
 	"github.com/google/go-github/v60/github"
 	"github.com/jackc/pgx/v5"
-	"golang.org/x/crypto/nacl/box"
 )
 
 var (
 	ErrProject = errors.New("check the project name, account ID, Docker directories, ports and unique routes")
 	ErrKit     = errors.New("commit the current workflow kit, protect the default branch and set the launchpad-cloudflare environment to protected branches only")
 	ErrAccount = errors.New("check the Cloudflare account ID, API token and workers.dev subdomain")
-	ErrSecret  = errors.New("GitHub could not save the scoped environment secret. Check repository admin permissions")
+	ErrSecret  = errors.New("GitHub secret changes are unconfirmed. Check environment permissions and saved secret names before retrying")
 )
 
 // Verify the deployment programs at the reviewed commit, including all runtime modules.
@@ -42,27 +40,6 @@ func checkKit(ctx context.Context, c *github.Client, r gh.Repo, d Definition) er
 		if err != nil || text != source {
 			return ErrKit
 		}
-	}
-	return nil
-}
-
-func saveSecret(ctx context.Context, c *github.Client, repoID int64, token string) error {
-	key, _, err := c.Actions.GetEnvPublicKey(ctx, int(repoID), cf.Environment)
-	if err != nil || key.GetKeyID() == "" {
-		return ErrSecret
-	}
-	bytes, err := base64.StdEncoding.DecodeString(key.GetKey())
-	if err != nil || len(bytes) != 32 {
-		return ErrSecret
-	}
-	encrypted, err := box.SealAnonymous(nil, []byte(token), (*[32]byte)(bytes), rand.Reader)
-	if err != nil {
-		return ErrSecret
-	}
-	_, err = c.Actions.CreateOrUpdateEnvSecret(ctx, int(repoID), cf.Environment, &github.EncryptedSecret{
-		Name: "LAUNCHPAD_CF_TOKEN", KeyID: key.GetKeyID(), EncryptedValue: base64.StdEncoding.EncodeToString(encrypted)})
-	if err != nil {
-		return ErrSecret
 	}
 	return nil
 }
@@ -107,47 +84,86 @@ func validCloudToken(token string) bool {
 	return len(token) >= 20 && len(token) <= 512 && !strings.ContainsAny(token, " \r\n\t")
 }
 
-// Connect verifies the account and installs an encrypted environment secret.
-// No Cloudflare token is retained in the Launchpad database.
-func (s Service) Connect(ctx context.Context, u *auth.ContextUser, r gh.Repo, p cf.Project, token string) error {
-	if !u.CloudflareEnabled() || u.CloudflareAccount != p.Account || u.Role != "admin" || !r.Admin || !u.Connected[r.ID] || r.Archived {
-		return ErrDenied
+// InstallAndDeploy publishes the trusted files, protects the environment, saves
+// secrets, then submits the exact inspected revision through the normal queue.
+func (s Service) InstallAndDeploy(ctx context.Context, u *auth.ContextUser, r gh.Repo, p cf.Project, form url.Values) (Request, error) {
+	var empty Request
+	if !cloudAdmin(u, r) || u.CloudflareAccount != p.Account || !u.WorkflowAccess {
+		return empty, ErrDenied
 	}
-	if !validCloudToken(token) {
-		return ErrAccount
+	token := form.Get("token")
+	if !validCloudToken(token) || len(form["token"]) != 1 {
+		return empty, ErrAccount
+	}
+	expected := form.Get("head")
+	if !sha.MatchString(expected) || form.Get("branch") != r.DefaultBranch || form.Get("review") != "on" {
+		return empty, ErrStale
+	}
+	entries, err := ParseSecrets(form, len(p.Services), false)
+	if err != nil {
+		return empty, err
 	}
 	if _, _, existing, err := s.Project(ctx, r.ID); err != nil {
-		return err
+		return empty, err
 	} else if existing.Name != "" {
-		return ErrConflict
-	}
-	c := s.Client(ctx, u.OAuthToken)
-	wf, _, err := c.Actions.GetWorkflowByFileName(ctx, r.Owner, r.Name, "launchpad-cloudflare.yml")
-	if err != nil {
-		return ErrKit
-	}
-	d, err := Inspect(ctx, c, r, wf.GetID())
-	if err != nil || checkKit(ctx, c, r, d) != nil {
-		return ErrKit
+		return empty, ErrConflict
 	}
 	p.Subdomain, err = s.Edge.Subdomain(ctx, p.Account, token)
 	if err != nil {
-		return ErrAccount
+		return empty, ErrAccount
 	}
-	// Reserve the repository before replacing a GitHub secret. A pending policy
-	// cannot dispatch until the upload succeeds.
+	c := s.Client(ctx, u.OAuthToken)
+	head, err := publishKit(ctx, c, r, p, expected)
+	if err != nil {
+		return empty, err
+	}
+	if err = ensureEnvironment(ctx, c, r); err != nil {
+		return empty, err
+	}
+	d, err := installedWorkflow(ctx, c, r, head)
+	if err != nil {
+		return empty, err
+	}
 	var id string
 	err = s.DB.QueryRow(ctx, `INSERT INTO workflow_policies(repo_id,workflow_id,full_name,branch,path,blob,kind,approved_by,project)
  VALUES($1,$2,$3,$4,$5,$6,'cloudflare',$7,$8) RETURNING id::text`, r.ID, d.ID, d.FullName, d.Branch, d.Path, d.Blob, u.ID, p).Scan(&id)
 	if err != nil {
-		return conflict(err)
+		return empty, conflict(err)
 	}
-	if err = saveSecret(ctx, c, r.ID, token); err != nil {
-		_, _ = s.DB.Exec(ctx, `UPDATE workflow_policies SET revoked_by=$2,revoked_at=now() WHERE id=$1`, id, u.ID)
-		return err
+	values := map[string]string{deploymentToken: token}
+	for _, entry := range entries {
+		values[secretPrefix+entry.suffix(id)] = entry.Value
 	}
-	_, err = s.DB.Exec(ctx, `UPDATE workflow_policies SET cloud_ready=true WHERE id=$1 AND revoked_at IS NULL`, id)
-	return err
+	err = uploadSecrets(ctx, c, r.ID, values)
+	if err == nil {
+		// GitHub can accept individual writes before the list is consistent.
+		// Never queue a first deployment with missing or unexpected values.
+		stored, e := Variables(ctx, c, r.ID, id, len(p.Services))
+		if e != nil || len(stored) != len(entries) {
+			err = ErrSecret
+		}
+		for _, v := range stored {
+			if _, ok := values[secretPrefix+v.suffix(id)]; !ok {
+				err = ErrSecret
+			}
+		}
+	}
+	if err != nil {
+		cleanup, stop := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Second)
+		defer stop()
+		_, _ = s.DB.Exec(cleanup, `UPDATE workflow_policies SET revoked_by=$2,revoked_at=now() WHERE id=$1`, id, u.ID)
+		return empty, err
+	}
+	tag, err := s.DB.Exec(ctx, `UPDATE workflow_policies SET cloud_ready=true WHERE id=$1 AND revoked_at IS NULL`, id)
+	if err != nil || tag.RowsAffected() != 1 {
+		return empty, ErrStale
+	}
+	cmd := Command{Action: "deploy", PolicyID: id, Head: head, Reason: "Initial staging deployment from Launchpad", Inputs: map[string]string{}}
+	queued, err := s.Submit(ctx, u, r, d.ID, cmd, "setup-"+id)
+	if err != nil {
+		return empty, ErrQueue
+	}
+	return queued, nil
 }
 
 // Project returns one workspace-wide connection for an immutable repository.
@@ -260,11 +276,24 @@ func (s Service) prepareCloud(ctx context.Context, c *github.Client, r gh.Repo, 
 		}
 		d.Restore = &cf.Restore{Expected: active.ID, ExpectedVersion: active.Version, Target: cmd.Target, Version: version}
 	}
+	variables, err := Variables(ctx, c, r.ID, p.ID, len(project.Services))
+	if err != nil {
+		return err
+	}
+	if cmd.Action == "deploy" {
+		for _, v := range variables {
+			project.Variables = append(project.Variables, v.suffix(p.ID))
+		}
+	}
 	d.Project = project
 	return nil
 }
 
 func cloudInputs(q Request, d Definition) map[string]string {
+	// Keep every referenced expression in bounds, including an empty service.
+	for len(d.Project.Variables) < cf.MaxVariables {
+		d.Project.Variables = append(d.Project.Variables, "")
+	}
 	project, _ := json.Marshal(d.Project)
 	restore, _ := json.Marshal(d.Restore)
 	return map[string]string{"request_id": q.ID, "project": string(project), "expected_sha": q.Command.Head, "restore": string(restore)}
