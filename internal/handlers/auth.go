@@ -45,10 +45,15 @@ func (h *AuthHandler) LoginPage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	renderer.Page(w, "login", map[string]bool{"OAuth": h.access.OAuth})
+	w.Header().Set("Cache-Control", "no-store")
+	renderer.Page(w, "login", map[string]bool{
+		"OAuth": h.access.OAuth,
+		"Retry": r.URL.Query().Get("retry") == "1",
+	})
 }
 
 func (h *AuthHandler) BeginOAuth(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
 	state, err := generateState()
 	if err != nil {
 		slog.Error("generate oauth state", "error", err)
@@ -77,6 +82,8 @@ func (h *AuthHandler) BeginOAuth(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *AuthHandler) Callback(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Referrer-Policy", "no-referrer")
 	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
 	defer cancel()
 	r = r.WithContext(ctx)
@@ -91,17 +98,18 @@ func (h *AuthHandler) Callback(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}()
-	// Validate state
+	// Leave the callback URL behind. A stale tab must not invalidate a newer
+	// tab's state cookie or start another authorization without a user action.
 	stateCookie, err := r.Cookie("oauth_state")
 	if err != nil {
-		http.Error(w, "missing state cookie", http.StatusBadRequest)
+		http.Redirect(w, r, "/login?retry=1", http.StatusSeeOther)
 		return
 	}
 
 	exchange, err := h.authMiddleware.DecodeState(stateCookie.Value)
 	state, verifier := exchange.State, exchange.Verifier
 	if err != nil || len(state) != 32 || len(verifier) != 43 || r.URL.Query().Get("state") != state {
-		http.Error(w, "invalid state", http.StatusBadRequest)
+		http.Redirect(w, r, "/login?retry=1", http.StatusSeeOther)
 		return
 	}
 
@@ -117,6 +125,10 @@ func (h *AuthHandler) Callback(w http.ResponseWriter, r *http.Request) {
 
 	// Exchange code for token
 	code := r.URL.Query().Get("code")
+	if code == "" || r.URL.Query().Has("error") {
+		http.Redirect(w, r, "/login", http.StatusSeeOther)
+		return
+	}
 	token, err := h.oauthConfig.Exchange(r.Context(), code, oauth2.VerifierOption(verifier))
 	if err != nil {
 		slog.Warn("oauth token exchange failed")

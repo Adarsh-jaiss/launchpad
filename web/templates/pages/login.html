@@ -3,10 +3,16 @@
 <main class="sign-in">
     <section class="panel">
         <img src="/static/favicon.svg" alt="" width="44" height="44">
+        {{if .Retry}}
+        <h1>Sign in again</h1>
+        <p role="alert">We couldn’t verify your sign-in. The link may have expired, or this browser may be missing the sign-in cookie.</p>
+        <p>Allow cookies for Launchpad and finish within five minutes in this browser window.</p>
+        {{else}}
         <h1>Sign in to Launchpad</h1>
         <p>Monitor pipelines, investigate failures and deploy from your GitHub repositories.</p>
-        <a href="/auth/github" class="btn btn-primary w-full" hx-boost="false">{{template "icon-github" .}} Continue with GitHub</a>
-        {{if .OAuth}}<p class="subtle">GitHub requests access to your repositories, including private ones. You choose which repositories to connect after signing in.</p>{{else}}<p class="subtle">Use an account with access to your organization’s GitHub App installation.</p>{{end}}
+        {{end}}
+        <a href="/auth/github" class="btn btn-primary w-full" hx-boost="false">{{template "icon-github" .}} {{if .Retry}}Try again with GitHub{{else}}Continue with GitHub{{end}}</a>
+        {{if .OAuth}}<p class="subtle">GitHub’s repo permission grants read and write access to public and private repositories within your permissions. Choosing repositories in Launchpad limits monitoring, but the token keeps its full scope.</p>{{else}}<p class="subtle">Use an account with access to your organization’s GitHub App installation.</p>{{end}}
     </section>
 </main>
 {{end}}

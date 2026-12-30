@@ -24,6 +24,12 @@ Open [Pipelines](http://127.0.0.1:8080/pipelines). The sample UI uses no databas
 4. Visit [login](http://localhost:8080/login). Review the broad `repo` scope before signing in. Select **Repositories → Connect**, open the connected repository and select **Manage Actions**. Only active sessions refresh connected repositories. Allow the first backfill time to finish.
 5. Follow [workflow approval and staging rollback](actions.md). Test a harmless workflow on a nonproduction repository first. Other people need explicit role bindings as described below.
 
+## Troubleshoot GitHub sign-in
+
+GitHub's OAuth consent screen requests the `repo` scope. **Connect** selects which repositories Launchpad monitors after sign-in. It cannot narrow the OAuth token. To select repositories at installation time, use the [GitHub App installation option](https://docs.github.com/en/apps/using-github-apps/installing-a-github-app-from-a-third-party) in the read-only mode below.
+
+If GitHub disables **Authorize**, check the account and any restriction shown on GitHub. Launchpad cannot enable GitHub's button. For an expired or missing state cookie, close older sign-in tabs, open `/login` and start a fresh attempt. Finish within five minutes in the same browser profile with first-party cookies enabled. Refreshing a callback URL cannot recover the original cookie. Check that the login hostname and scheme match `BASE_URL` and the registered callback exactly.
+
 ## Alternative read-only GitHub App installation
 
 Set `GITHUB_AUTH_MODE=app` and use a separate database. This mode uses installation reconciliation and webhooks. The execution routes are exclusive to OAuth mode.

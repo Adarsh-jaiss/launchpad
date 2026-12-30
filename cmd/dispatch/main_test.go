@@ -110,7 +110,7 @@ func TestCustomDomainLogin(t *testing.T) {
 	const origin = "https://launchpad.sixteenlabs.space"
 	cfg := &config.Config{BaseURL: origin, GitHubClientID: "fixture", GitHubClientSecret: "fixture-private-key", SessionSecret: make([]byte, 32), EncryptionKey: make([]byte, 32)}
 	router := liveRouter(t.Context(), cfg, &database.DB{}, monitor.Store{OAuth: true}, nil)
-	for _, path := range []string{"/healthz", "/login", "/static/js/app.js", "/static/favicon.svg"} {
+	for _, path := range []string{"/healthz", "/login", "/login?retry=1", "/static/js/app.js", "/static/favicon.svg"} {
 		w := httptest.NewRecorder()
 		router.ServeHTTP(w, httptest.NewRequest("GET", origin+path, nil))
 		if w.Code != 200 || w.Body.Len() == 0 || strings.Contains(w.Body.String(), cfg.GitHubClientSecret) {
@@ -118,6 +118,10 @@ func TestCustomDomainLogin(t *testing.T) {
 		}
 		if path == "/login" && (!strings.Contains(w.Body.String(), "Continue with GitHub") || !strings.Contains(w.Body.String(), "</html>")) {
 			t.Fatal("login template failed")
+		}
+		if path == "/login?retry=1" && (!strings.Contains(w.Body.String(), "Try again with GitHub") ||
+			!strings.Contains(w.Body.String(), `href="/auth/github"`) || !strings.Contains(w.Body.String(), "five minutes")) {
+			t.Fatal("retry page missing sign-in guidance")
 		}
 	}
 	w := httptest.NewRecorder()
