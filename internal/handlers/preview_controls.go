@@ -11,7 +11,7 @@ import (
 	"github.com/google/go-github/v60/github"
 )
 
-func sampleDeployment(data map[string]any, repo gh.Repo) {
+func sampleDeployment(data map[string]any) {
 	data["Project"] = cf.Project{Name: "lp-102-frontend", Subdomain: "example", Cache: true, Storage: true, Services: []cf.Service{{Directory: "web", Prefix: "/", Port: 3000, Health: "/healthz"}, {Directory: "api", Prefix: "/api", Port: 8080, Health: "/readyz"}}}
 	data["Policy"] = control.Policy{ID: "preview", Kind: "cloudflare", Ready: true}
 	data["Head"], data["CanRun"], data["Active"], data["Endpoint"] = "a83d67f", true, "current", "/preview"

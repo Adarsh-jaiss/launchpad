@@ -3,7 +3,6 @@ package main
 import (
 	"encoding/base64"
 	"encoding/json"
-	"github.com/adarsh-jaiss/launchpad/web"
 	"html"
 	"net/http/httptest"
 	"os"
@@ -11,6 +10,8 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+
+	"github.com/adarsh-jaiss/launchpad/web"
 )
 
 // TestOfflinePreview follows internal links against the isolated preview mux.
@@ -45,6 +46,9 @@ func TestOfflinePreview(t *testing.T) {
 		}
 		if path == "/dashboard" && !strings.Contains(body, "chart-column") {
 			t.Fatal("missing activity chart")
+		}
+		if strings.HasPrefix(path, "/deployments") && strings.Contains(body, `<script defer src="https://`) {
+			t.Fatal("deployment credential form must use first-party scripts only")
 		}
 		if _, tail, ok := strings.Cut(body, "<body "); ok {
 			_, body, _ = strings.Cut(tail, ">")

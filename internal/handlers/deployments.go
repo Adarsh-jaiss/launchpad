@@ -3,13 +3,13 @@ package handlers
 import (
 	"context"
 	"fmt"
-	"github.com/adarsh-jaiss/launchpad/internal/control"
 	"net/http"
 	"strconv"
 	"time"
 
 	cf "github.com/adarsh-jaiss/launchpad/cloudflare"
 	"github.com/adarsh-jaiss/launchpad/internal/auth"
+	"github.com/adarsh-jaiss/launchpad/internal/control"
 	gh "github.com/adarsh-jaiss/launchpad/internal/github"
 )
 
@@ -38,7 +38,7 @@ func (h Actions) Deployments(w http.ResponseWriter, r *http.Request) {
 		}
 		data["Repo"], data["Slug"], data["Admin"] = selected, cf.Slug(selected.Name), user.Preview || user.Role == "admin" && selected.Admin && !selected.Archived
 		if user.Preview && selected.ID == 102 {
-			sampleDeployment(data, selected)
+			sampleDeployment(data)
 		}
 		if !user.Preview {
 			ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)

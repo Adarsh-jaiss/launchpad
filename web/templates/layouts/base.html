@@ -7,7 +7,7 @@
     <title>{{block "title" .}}Launchpad{{end}}</title>
     <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
     <link rel="stylesheet" href="/static/css/app.css">
-    <script defer src="https://unpkg.com/htmx.org@2.0.4"></script>
+    {{if ne .ActivePage "deployments"}}<script defer src="https://unpkg.com/htmx.org@2.0.4"></script>{{end}}
     <script src="/static/js/app.js" defer></script>
 </head>
 <body hx-boost="false" hx-history="false">
