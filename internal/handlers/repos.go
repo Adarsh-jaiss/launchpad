@@ -137,7 +137,56 @@ func renderRepositories(w http.ResponseWriter, r *http.Request, repos []gh.Repo,
 		renderer.Partial(w, "repo_list", data)
 		return
 	}
+	var available []gh.Repo
+	for _, repo := range repos {
+		if !tracked[repo.FullName] {
+			available = append(available, repo)
+		}
+	}
+	data["Available"] = available
 	renderer.Page(w, "repos", data)
+}
+
+// Recheck all submitted IDs against the complete current GitHub scope. Never
+// connect a new repository merely because it appeared after the page loaded.
+func selectedRepos(repos []gh.Repo, values []string) ([]models.TrackedRepo, error) {
+	if len(values) == 0 || len(values) > len(repos) {
+		return nil, auth.ErrDenied
+	}
+	byID := make(map[int64]gh.Repo, len(repos))
+	for _, repo := range repos {
+		byID[repo.ID] = repo
+	}
+	selected := make([]models.TrackedRepo, 0, len(values))
+	for _, v := range values {
+		id, err := strconv.ParseInt(v, 10, 64)
+		repo, ok := byID[id]
+		if err != nil || !ok || id <= 0 {
+			return nil, auth.ErrDenied
+		}
+		selected = append(selected, models.TrackedRepo{RepoID: id, RepoOwner: repo.Owner, RepoName: repo.Name})
+		delete(byID, id)
+	}
+	return selected, nil
+}
+
+func (h *ReposHandler) ConnectSelected(w http.ResponseWriter, r *http.Request) {
+	user := auth.UserFromContext(r.Context())
+	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
+	if r.ParseForm() != nil || len(r.PostForm["repo"]) == 0 {
+		http.Error(w, "Choose at least one repository", 400)
+		return
+	}
+	repos, err := selectedRepos(user.Repositories, r.PostForm["repo"])
+	if err != nil {
+		http.Error(w, "Repository access changed. Refresh the list and select again.", 403)
+		return
+	}
+	if err = h.trackedRepos.AddMany(r.Context(), user.ID, repos); err != nil {
+		http.Error(w, "Could not connect repositories", 503)
+		return
+	}
+	http.Redirect(w, r, "/pipelines", http.StatusSeeOther)
 }
 
 func (h *ReposHandler) TrackRepo(w http.ResponseWriter, r *http.Request) {

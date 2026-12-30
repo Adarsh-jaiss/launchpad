@@ -32,3 +32,16 @@ func TestRepositoryPagination(t *testing.T) {
 		t.Error("unknown cursor accepted")
 	}
 }
+
+func TestSelectedReposAreAnExactSubset(t *testing.T) {
+	repos := []gh.Repo{{ID: 2, Owner: "new", Name: "app"}, {ID: 3, Owner: "other", Name: "web"}, {ID: 4}}
+	batch, err := selectedRepos(repos, []string{"3", "2"})
+	if err != nil || len(batch) != 2 || batch[0].RepoID != 3 || batch[1].RepoOwner != "new" {
+		t.Fatal("wrong scope", batch, err)
+	}
+	for _, invalid := range [][]string{nil, {"3", "3"}, {"3", "99"}, {"x"}, {"-1"}} {
+		if partial, err := selectedRepos(repos, invalid); err == nil || len(partial) != 0 {
+			t.Fatal("unexpected partial connect", invalid)
+		}
+	}
+}

@@ -184,3 +184,19 @@ func TestTrackedRepoStore_IsTracked_False(t *testing.T) {
 		t.Error("expected tracked=false")
 	}
 }
+
+func TestAddManyUsesOneStatement(t *testing.T) {
+	db, err := pgxmock.NewPool()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	db.ExpectExec("INSERT INTO tracked_repos.*FROM unnest.*ON CONFLICT").WithArgs(int64(7), []int64{3, 8}, []string{"org", "me"}, []string{"app", "web"}).WillReturnResult(pgxmock.NewResult("INSERT", 2))
+	err = NewTrackedRepoStore(db).AddMany(t.Context(), 7, []TrackedRepo{{RepoID: 3, RepoOwner: "org", RepoName: "app"}, {RepoID: 8, RepoOwner: "me", RepoName: "web"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = db.ExpectationsWereMet(); err != nil {
+		t.Fatal(err)
+	}
+}

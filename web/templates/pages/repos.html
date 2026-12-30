@@ -1,7 +1,24 @@
 {{define "title"}}Repositories · Launchpad{{end}}
 {{define "content"}}
-<h1 class="mb-5 text-xl font-semibold">Repositories</h1>
-{{if .User.OAuthMode}}<p class="text-text-secondary mb-4">Connect a repository to monitor its pipelines. Open a connected repository to manage GitHub Actions.</p>{{end}}
+<div class="page-intro">
+    <div><h1>Repositories</h1><p>{{if or .User.OAuthMode .User.Preview}}Connect repositories to monitor all their GitHub Actions workflows.{{else}}Bookmark repositories in your GitHub App installation.{{end}}</p></div>
+    <a class="btn btn-outline" href="/pipelines">View pipelines {{template "icon-chevron-right" .}}</a>
+</div>
+{{if and .Available (or .User.OAuthMode .User.Preview)}}
+<details class="panel form-section mb-4">
+    <summary class="font-semibold cursor-pointer">Connect multiple repositories</summary>
+    <p>Choose from all unconnected repositories in your GitHub account and organizations. This list includes private repositories and ignores the filters below.</p>
+    <form method="post" action="/repos/connect" class="mt-4 space-y-3" data-connect-many {{if .User.Preview}}data-sample{{end}}>
+        <label class="flex items-center gap-2 font-semibold"><input type="checkbox" data-select-all>Select all {{len .Available}} repositories</label>
+        <div class="max-h-64 overflow-auto divide-y divide-border-subtle">
+        {{range .Available}}
+            <label class="flex items-center gap-3 py-2 cursor-pointer"><input type="checkbox" name="repo" value="{{.ID}}"><span class="break-all">{{.FullName}}</span><span class="subtle ml-auto">{{.Visibility}}</span></label>
+        {{end}}
+        </div>
+        <div class="toolbar"><button class="btn btn-primary">Connect selected</button><span class="subtle" aria-live="polite" data-selection-count>0 selected</span></div>
+    </form>
+</details>
+{{end}}
 <form action="/repos" method="get" class="pipeline-filters flex flex-wrap gap-2 mb-4">
     <input class="flex-1 min-w-52" type="search" name="q" aria-label="Search repositories" placeholder="Search names and descriptions" value="{{.Query.Get "q"}}">
     <select name="visibility" aria-label="Repository visibility">

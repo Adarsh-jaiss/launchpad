@@ -414,3 +414,27 @@ document.addEventListener("submit", async event => {
         button.disabled = false;
     }
 });
+
+// The selection is explicit, including when GitHub returns multiple pages.
+document.addEventListener("change", event => {
+    const form = event.target.closest("[data-connect-many]");
+    if (!form) return;
+    const all = form.querySelector("[data-select-all]");
+    const choices = [...form.querySelectorAll("input[name=repo]")];
+    if (event.target === all) choices.forEach(choice => choice.checked = all.checked);
+    const selected = choices.filter(choice => choice.checked).length;
+    all.checked = selected === choices.length;
+    all.indeterminate = selected > 0 && selected < choices.length;
+    form.querySelector("[data-selection-count]").textContent = selected + " selected";
+});
+document.addEventListener("submit", event => {
+    const form = event.target;
+    if (!form.matches("[data-connect-many]")) return;
+    if (!form.querySelector("input[name=repo]:checked")) {
+        event.preventDefault();
+        form.querySelector("[data-selection-count]").textContent = "Select at least one repository.";
+    } else if (form.hasAttribute("data-sample")) {
+        event.preventDefault();
+        form.querySelector("[data-selection-count]").textContent = "Preview only · no connections changed.";
+    }
+});

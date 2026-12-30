@@ -26,6 +26,21 @@ func NewTrackedRepoStore(pool database.Pool) *TrackedRepoStore {
 	return &TrackedRepoStore{pool: pool}
 }
 
+// AddMany inserts a reviewed set atomically. Reconnecting an existing ID keeps
+// the original sync cursor and connection ID used by pending actions.
+func (s *TrackedRepoStore) AddMany(ctx context.Context, userID int64, repos []TrackedRepo) error {
+	ids := make([]int64, len(repos))
+	owners, names := make([]string, len(repos)), make([]string, len(repos))
+	for i, r := range repos {
+		ids[i], owners[i], names[i] = r.RepoID, r.RepoOwner, r.RepoName
+	}
+	_, err := s.pool.Exec(ctx, `INSERT INTO tracked_repos(user_id,github_repo_id,repo_owner,repo_name,repo_full_name)
+ SELECT $1,r.id,r.owner_login,r.name,r.owner_login||'/'||r.name
+ FROM unnest($2::bigint[],$3::text[],$4::text[]) AS r(id,owner_login,name)
+ ON CONFLICT (user_id,github_repo_id) DO NOTHING`, userID, ids, owners, names)
+	return err
+}
+
 func (s *TrackedRepoStore) Add(ctx context.Context, userID, repoID int64, owner, name string) error {
 	_, err := s.pool.Exec(ctx, `
 		INSERT INTO tracked_repos (user_id, repo_owner, repo_name, repo_full_name,github_repo_id)

@@ -8,6 +8,7 @@ import (
 	"github.com/adarsh-jaiss/launchpad/internal/auth"
 	"github.com/adarsh-jaiss/launchpad/internal/control"
 	gh "github.com/adarsh-jaiss/launchpad/internal/github"
+	"github.com/adarsh-jaiss/launchpad/internal/models"
 	"io"
 	"net/http"
 	"net/url"
@@ -358,6 +359,12 @@ func TestUserIntegrationsAndRollbackHistory(t *testing.T) {
  '{"Expected":"42","Target":"41","Reason":"staging test"}','succeeded' FROM workflow_policies;`)
 	if err != nil {
 		t.Fatal(err)
+	}
+	for range 2 {
+		err = models.NewTrackedRepoStore(db.Pool).AddMany(ctx, 7, []models.TrackedRepo{{RepoID: 3, RepoOwner: "org", RepoName: "web"}, {RepoID: 4, RepoOwner: "org", RepoName: "revoked"}})
+		if err != nil {
+			t.Fatal(err)
+		}
 	}
 	access := auth.Access{DB: db.Pool, OAuth: true, Client: func(context.Context, string) *github.Client {
 		return github.NewClient(&http.Client{Transport: fakeGitHub(func(r *http.Request) (*http.Response, error) {

@@ -39,6 +39,13 @@ try {
     assert.ok($("a[href='#/repos/acme-corp/api-gateway/actions?workflow=2']"));
     navigate("/dashboard");
     assert.ok($("a[href='#/services/2']"));
+    navigate("/repos");
+    $("[data-select-all]").click();
+    const selected = all("[data-connect-many] input[name=repo]:checked");
+    assert.ok(selected.length > 0);
+    assert.equal($("[data-selection-count]").textContent,selected.length+" selected");
+    $("[data-connect-many] button").click();
+    assert.match($("[data-selection-count]").textContent,/Preview only/);
     navigate("/services");
     assert.equal(all("[data-registry-item]").length,4);
     input("[data-registry-search]","portal");

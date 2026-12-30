@@ -188,6 +188,7 @@ func liveRouter(ctx context.Context, cfg *config.Config, db *database.DB, store 
 	}
 	if store.OAuth {
 		h := handlers.Actions{Service: control.Service{DB: db.Pool, Key: cfg.EncryptionKey, Client: gh.NewClient}}
+		protect("POST /repos/connect", repos.ConnectSelected)
 		protect("GET /services", pipelines.Services)
 		protect("GET /services/new", pipelines.NewService)
 		protect("GET /services/{id}", pipelines.Services)
