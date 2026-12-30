@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import {pathToFileURL} from "node:url";
 
 // A remote smoke probe never submits credentials or follows the GitHub redirect.
-export async function smoke(base,send=fetch){
+export async function smoke(base,send=fetch,{local=false}={}){
     const url=new URL(base);
     assert.ok(url.protocol==="https:" || ["localhost","127.0.0.1"].includes(url.hostname));
     const get=path=>send(new URL(path,url),{redirect:"manual",signal:AbortSignal.timeout(30000)});
@@ -11,6 +11,14 @@ export async function smoke(base,send=fetch){
         assert.equal(res.status,200,path);
         const body=await res.text();
         assert.ok(body.length>0,path);
+        if(path==="/readyz" && !local && url.origin==="https://launchpad.sixteenlabs.space"){
+            const country=res.headers.get("x-launchpad-country");
+            const code=/^[A-Z]{2}$/.test(country)?country:"unknown";
+            const db=res.headers.get("server-timing")?.match(/(?:^|,\s*)db;dur=(\d+(?:\.\d+)?)(?:,|$)/)?.[1];
+            console.log("Container country",code,"| Database readiness",db?db+" ms":"unmeasured");
+            if(!["SG","IN"].includes(code))
+                throw new Error("Live container placement is "+code+". Expected SG or IN. The release remains deployed.");
+        }
         if(path==="/login")assert.match(body,/Continue with GitHub/);
     }
     for(const path of ["/dashboard","/deployments","/services","/services/new","/services/1","/activity","/pipelines"]){

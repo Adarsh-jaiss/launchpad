@@ -5,11 +5,23 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/adarsh-jaiss/launchpad/internal/config"
 	"github.com/adarsh-jaiss/launchpad/internal/database"
 	"github.com/adarsh-jaiss/launchpad/internal/monitor"
 )
+
+func TestReadinessHeaders(t *testing.T) {
+	for input, want := range map[string]string{"sg": "SG", "IN": "IN", "NL": "NL", "": "", "SGP": "", "S1": "", "SG\nextra": ""} {
+		t.Setenv("CLOUDFLARE_COUNTRY_A2", input)
+		h := http.Header{}
+		readinessHeaders(h, 12500*time.Microsecond)
+		if h.Get("X-Launchpad-Country") != want || h.Get("Server-Timing") != "db;dur=12.50" || h.Get("Cache-Control") != "no-store" {
+			t.Fatalf("unexpected readiness headers %v", h)
+		}
+	}
+}
 
 func TestPreview(t *testing.T) {
 	if err := templates(false); err != nil {

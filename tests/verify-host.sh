@@ -65,6 +65,6 @@ for(let i=0;i<30;i++){
     if(await fetch("http://app:8080/readyz").then(r=>r.ok).catch(()=>false))break;
     await new Promise(done=>setTimeout(done,1000));
 }
-await smoke("https://launchpad.sixteenlabs.space",send);
+await smoke("https://launchpad.sixteenlabs.space",send,{local:true});
 JS
 echo 'Local backend, PostgreSQL, preview, live image and OAuth redirect checks passed.'

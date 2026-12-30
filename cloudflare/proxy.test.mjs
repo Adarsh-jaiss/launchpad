@@ -15,6 +15,23 @@ function fixture(fetch){
     return env;
 }
 
+test("the first probe and regular traffic use the same hinted release object",async()=>{
+    const env=fixture(()=>{throw new Error("missing placement hint")});
+    env.ROUTING={services:services.slice(0,1),release:"build1",locationHint:"apac-se"};
+    const calls=[];
+    env.SERVICE_0={
+        idFromName:name=>"id-"+name,
+        get(id,options){
+            calls.push([id,options.locationHint]);
+            return {fetch:async()=>new Response("ok")};
+        }
+    };
+    for(const path of ["/.well-known/launchpad","/dashboard"]){
+        assert.equal((await proxy(request(path),env,ctx)).status,200);
+    }
+    assert.deepEqual(calls,[["id-build1","apac-se"],["id-build1","apac-se"]]);
+});
+
 test("generate separate Durable Object bindings, KV and R2",()=>{
     const result=config(project,"release",process.cwd(),"cache-id","assets");
     assert.equal(result.containers.length,2);

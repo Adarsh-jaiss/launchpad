@@ -19,6 +19,11 @@ test("custom hostname is the only public route and OAuth origin",()=>{
     assert.equal(cfg.workers_dev,false);
     assert.equal(cfg.preview_urls,false);
     assert.deepEqual(cfg.routes,[{pattern:domain,custom_domain:true}]);
+    assert.deepEqual(cfg.placement,{region:"aws:ap-southeast-1"});
+    assert.equal(cfg.vars.ROUTING.locationHint,"apac-se");
+    const other=config(host.project,"release",process.cwd(),"ns","assets","app.example.com");
+    assert.equal(other.placement,undefined);
+    assert.equal(other.vars.ROUTING.locationHint,undefined);
     assert.equal(host.runtime[0].BASE_URL,"https://"+domain);
     assert.equal(host.runtime[0].PRODUCTION,"true");
     assert.equal(host.runtime[0].CLOUDFLARE_API_TOKEN,undefined);
@@ -31,6 +36,8 @@ test("connected repo deployment still uses workers.dev, ignoring project-supplie
     const cfg=config(p,"release",process.cwd(),"ns","assets");
     assert.ok(cfg.workers_dev);
     assert.equal(cfg.routes,undefined);
+    assert.equal(cfg.placement,undefined);
+    assert.equal(cfg.vars.ROUTING.locationHint,undefined);
     const standard=settings({...env,LAUNCHPAD_NAME:p.name,LAUNCHPAD_DOMAIN:"",WORKERS_SUBDOMAIN:"sample"});
     assert.equal(standard.base,"https://"+p.name+".sample.workers.dev");
 });
@@ -84,10 +91,11 @@ test("domain preflight refuses a conflicting service, DNS record, inaccessible o
 });
 
 test("smoke probes stop at GitHub and check secure cookies and the custom callback",async()=>{
-    const respond=(cookie,origin)=>async (url,options)=>{
+    const respond=(cookie,origin,country="SG")=>async (url,options)=>{
         assert.equal(url.origin,host.base);
         assert.equal(options.redirect,"manual");
         if(url.pathname==="/api/v1/me")return new Response(null,{status:401});
+        if(url.pathname==="/readyz")return new Response("ok",{headers:country?{"x-launchpad-country":country,"server-timing":"db;dur=2.10"}:{}});
         if(url.pathname==="/auth/github"){
             const location=new URL("https://github.com/login/oauth/authorize");
             location.search=new URLSearchParams({redirect_uri:origin+"/auth/github/callback",scope:"repo",state:"fixture",code_challenge:"challenge",code_challenge_method:"S256"});
@@ -98,6 +106,10 @@ test("smoke probes stop at GitHub and check secure cookies and the custom callba
     };
     const cookie="oauth_state=fixture; Path=/; HttpOnly; Secure; SameSite=Lax";
     await smoke(host.base,respond(cookie,host.base));
+    await smoke(host.base,respond(cookie,host.base,"IN"));
+    await smoke(host.base,respond(cookie,host.base,""),{local:true});
+    await assert.rejects(smoke(host.base,respond(cookie,host.base,"NL")),/placement is NL/);
+    await assert.rejects(smoke(host.base,respond(cookie,host.base,"")),/placement is unknown/);
     await assert.rejects(smoke(host.base,respond(cookie,"https://old.example.org")));
     await assert.rejects(smoke(host.base,respond(cookie.replace("; Secure",""),host.base)));
 });
