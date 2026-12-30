@@ -45,7 +45,7 @@ docker build --target preview -t "$prefix:preview" .
 preview=$(docker run -d -p 127.0.0.1::8080 "$prefix:preview")
 previewport=$(port "$preview" 8080)
 test -n "$previewport"
-curl -fsS --retry 10 --retry-connrefused --retry-delay 1 "http://127.0.0.1:$previewport/" -o "$work/index.html"
+curl -fsS --retry 10 --retry-all-errors --retry-delay 1 --max-time 5 "http://127.0.0.1:$previewport/" -o "$work/index.html"
 npm install --prefix "$work" --ignore-scripts --no-audit --no-fund jsdom@26.1.0
 NODE_PATH="$work/node_modules" node tests/preview.cjs "$work/index.html"
 docker build --target live --platform linux/amd64 -t "$prefix:live" .
