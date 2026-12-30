@@ -1,6 +1,6 @@
 # Manage GitHub Actions
 
-Use [OAuth setup](getting-started.md) to connect a repository. GitHub runs each workflow with its own permissions, branch rules, runners and environment approvals. Launchpad has no cloud credentials or connection to a target database. Cloudflare and AWS integration, immutable application releases and verified application rollback are separate future work.
+Use [OAuth setup](getting-started.md) to connect a repository. GitHub runs each workflow with its own permissions, branch rules, runners and environment approvals. The staging migration workflow keeps its database URL in GitHub. [Cloudflare staging](cloudflare.md) has a dedicated token setup page and restricted deploy and restore operations.
 
 ## Connect and monitor
 
@@ -18,6 +18,7 @@ Pick an active workflow. A Launchpad admin who also administers this GitHub repo
 | Non-production CI (`ci`) | Developer, production operator, admin | Manual dispatch, rerun, rerun failed jobs, cancel |
 | Restricted CI (`restricted`) | Production operator, admin | Same controls for sensitive CI |
 | Staging database rollback (`migration`) | Production operator, admin | Plan and separately confirmed apply only |
+| Cloudflare staging (`cloudflare`) | Production operator, admin | Deploy or restore through **Deployments** |
 
 Viewers can see authorized repositories, runs, logs and request history. Archived repositories are read-only. CI dispatch supports no inputs or named booleans and safe choices from `workflow_dispatch`. Unconstrained strings, environment selectors, unknown fields and altered choice values are rejected. Never put credentials in reasons, workflow inputs or run names. Reasons are visible to authorized repository readers.
 

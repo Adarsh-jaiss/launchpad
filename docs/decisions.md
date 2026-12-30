@@ -1,6 +1,6 @@
 # Architecture decision record
 
-Entries 1–9 cover the monitoring foundation. Entries 10–12 cover future deployment gates. Entries 13–16 record the OAuth and Actions implementation. Update a decision and its test evidence in the same change when its assumptions change.
+Entries 1–9 cover the monitoring foundation. Entries 10–12 cover future deployment gates. Entries 13–16 record the OAuth and Actions implementation. Entries 17–20 cover preview and Cloudflare staging. Update a decision and its test evidence in the same change when its assumptions change.
 
 ## 1. Extend the existing application
 
@@ -64,4 +64,20 @@ Write an idempotent request and audit event atomically. A partial unique index p
 
 ## 16. Isolate migration rollback
 
-The updated scope adds a manual staging database rollback. It remains separate from future application releases. Require an explicit operator, fresh successful plan, same revision and version pair, typed confirmation, single-use plan and GitHub environment gate. No generic migration replay or automatic downgrade. The example uses one transaction for a single reversible PostgreSQL step. Each repository owns its ledger, migration tool, isolation, backups and semantic checks. Launchpad records GitHub conclusions only. Cloudflare and AWS integrations are deferred.
+The updated scope adds a manual staging database rollback. It remains separate from application releases. Require an explicit operator, fresh successful plan, same revision and version pair, typed confirmation, single-use plan and GitHub environment gate. No generic migration replay or automatic downgrade. The example uses one transaction for a single reversible PostgreSQL step. Each repository owns its ledger, migration tool, isolation, backups and semantic checks. For migration requests, Launchpad records GitHub conclusions only.
+
+## 17. Use the same templates for preview and live pages
+
+The Go preview router supplies isolated fixtures. The offline export follows internal links, embeds the rendered pages, CSS and JavaScript and provides simulated controls. Docker exposes this export in the preview target. The live target runs the Go binary as a non-root user and keeps durable state in PostgreSQL. A preview demonstrates navigation without an OAuth grant. It provides no evidence of a successful deployment.
+
+## 18. Keep deployment permissions with the repository
+
+The OAuth admin installs an exact workflow kit and a GitHub environment secret. Launchpad checks the protected branch, environment and kit before dispatch. Migration 006 reserves one active project per repository. A pending policy cannot deploy until the secret upload succeeds. Disconnecting revokes local authorization and leaves external resources under the owner's control. The token entry page loads only first-party JavaScript.
+
+## 19. Observe a release after the run finishes
+
+GitHub success alone cannot establish which version is serving traffic. The workflow and Launchpad both check the public release ID and each service's health. Launchpad records the observed Worker version against the request. A restore uses the prior recorded version and checks the expected current release to detect drift. The staging lock covers deployments, restores and migration plans and applies. Unknown outcomes retain the lock. Independent artifact verification remains a production gate.
+
+## 20. Scope routing and static data to a release
+
+Use a Worker as the shared entry point with one Durable Object binding per service and a release-specific object name. Keep container files ephemeral. Use release-prefixed R2 objects and short-lived KV entries so successive deployments do not share static cache keys. This requires retaining assets during the rollback window. Application data needs a separate compatibility policy and backup plan. See [Cloudflare staging](cloudflare.md).

@@ -7,13 +7,13 @@ The [product requirements](https://github.com/adarsh-jaiss/launchpad/blob/main/P
 | 1. Baseline | Implemented in the workspace |
 | 2. Authentication, GitHub and database | OAuth App and App installation paths implemented. Live consent, grants and database testing remain open. |
 | 3. Pipeline monitoring | Multi-owner connected feeds, jobs, logs and attempt history implemented. Live refresh and load verification remain open. |
-| 4. Service and release registry | Deferred with cloud deployment. The current registry covers repositories and workflow approvals. |
+| 4. Service and release registry | Cloudflare staging service routes and observed release history implemented. Artifact provenance and the general registry remain open. |
 | 5. Controlled execution | OAuth dispatch, rerun, retry failed jobs, cancel, audit and verification implemented. Real repository testing remains open. |
-| 6. Rollback | Staging migration plan and confirmed apply implemented with an example. Real migration rehearsal and verified application restore remain open. |
+| 6. Rollback | Staging migration plan and confirmed apply implemented with an example. Cloudflare staging restore checks the release, version and service health. Both paths need live rehearsal. |
 | 7. Production readiness | Pending evidence, recovery testing and permissions review |
 | 8. P1 enhancements | Planned |
 
-The phase numbers retain the original PRD order. The updated scope moves GitHub workflow controls ahead of provider work. Later deployment options include Cloudflare and AWS.
+The phase numbers retain the original PRD order. The updated scope moves GitHub workflow controls ahead of provider work. The first provider is [Cloudflare staging](cloudflare.md). AWS remains planned.
 
 ## Baseline assessment
 
@@ -27,23 +27,23 @@ The original router gated GitHub operations on sign-in alone. User-selected repo
 |---|---|---|---|
 | FR-01 App | Reused go-github. Added OAuth repository connections, installation checks, expiring installation tokens, paginated repositories, workflows, recent runs and sync status. | Install on a test org, verify granted permissions, sync members and teams, show permission gaps, handle installation changes immediately and add manual resync. | 2 |
 | FR-02 Identity | Extended signed sessions and encrypted tokens with PKCE, App membership, OAuth workspace bootstrap, explicit roles, per-request scope, origin checks, database logout and admin revocation. | Team and environment bindings, test expiry and removal against a real installation, review token retention and session policy. | 2 |
-| FR-03 Overview | The old dashboard lists bookmarks. The pipeline feed now displays stale sync state. | Build combined filters, health counts, running and failed totals, recent deploys, rollbacks and pending approvals from authorized records. Provide links and separate runtime health from CI. | 3–4 |
-| FR-04 Services | Existing repositories and YAML parsing provide inputs. There was no service registry. | Admin configuration, ownership, monorepo paths, workflow input validation, read-only services and archival. Test two services in one repository. | 4 |
+| FR-03 Overview | Overview aggregates authorized attempts by UTC day, success rate and active status. The pipeline feed displays stale sync state. | Build combined filters, health counts, running and failed totals, recent deploys, rollbacks and pending approvals from authorized records. Provide links and separate runtime health from CI. | 3–4 |
+| FR-04 Services | Each Cloudflare policy can route one to six Docker services by path. | Admin configuration, ownership, monorepo paths, workflow input validation, read-only services and archival. Test two services in one repository. | 4 |
 | FR-05 Repositories | Reused cards, search, bookmarks and details. Added scoped pagination, search, visibility, sorting, metadata, API details and ID-based bookmarks that survive rename. | Add contributor and team access, workflow definitions, recent status, services and deployment history to repository views. | 3–4 |
 | FR-06 Pipelines | Added scoped attempt history, cursor API, search, dates, actor, branch, workflow and status filters, job pagination, attempt links and approved Actions controls. | Recover older attempts missed before first sync, durations, commit metadata, dependency data where exposed, service filters, approval state and real-repository control verification. | 3, 5 |
 | FR-07 Logs | Reused escaped job logs. Added credential-free downloads, size limits, control removal, search, copy and download. | Verify real storage hosts, distinguish expiry from processing where supported, improve active-run refresh and test large logs in a browser. | 3 |
-| FR-08 Deployments | Old environment history had GitHub status and SHA only. Disabled the editor and its associated routes. | Separate durable requests, external deployments and observed state. Reconcile deployment events, missing reports and partial rollouts. | 4–5 |
+| FR-08 Deployments | Cloudflare deployment requests link to GitHub runs and successful Worker observations. | Separate durable requests, external deployments and observed state. Reconcile deployment events, missing reports and partial rollouts. | 4–5 |
 | FR-09 Environments | The old editor could change GitHub configuration. | Add local targets, approval policy, environment-specific grants, version differences and isolation tests. | 4–5 |
-| FR-10 Releases | No immutable release store existed. | Persist artifact, source, spec revision, provenance, verification history and availability. Test two artifacts from one SHA. | 4 |
-| FR-11 Rollback | No trusted restore path existed. Implemented [staging migration operations](actions.md) separately from the [application release contract](workflow-contract.md). | Build target validation, confirmation, locking, transactional enqueue, exact-artifact workflow and independent verification. Exercise all failure modes in staging. | 5–6 |
+| FR-10 Releases | Cloudflare release history stores request, policy, release and Worker version IDs with observation time. | Persist artifact, source, spec revision, provenance, verification history and availability. Test two artifacts from one SHA. | 4 |
+| FR-11 Rollback | Implemented a guarded Cloudflare staging restore and [staging migration operations](actions.md) separately from the [application release contract](workflow-contract.md). | Extend validation, locking and confirmation to the production contract. Prove immutable artifact identity independently. Exercise all failure modes in staging. | 5–6 |
 | FR-12 People | Membership checks now establish active access. | Read-only members and teams, attributable activity, access where available and explicit missing fields. Reconcile removals. | 2–3 |
 | FR-13 Audit | Began a database audit trail for sign-in outcomes, session lifecycle, admin revocations direct role changes, connections, approvals and workflow requests. | Correlate requested and final outcomes including denied writes, extend audit coverage, apply restricted runtime grants, implement scoped filtering and exports. | 2–5 |
 | FR-14 Events | Added raw-body verification, deduplication, durable local processing, retries, attempt ordering and scheduled backfill. | Add job, deployment, repository, membership, team and installation events, faster active-run checks, failed event inspection and audited replay. Test outage recovery. | 2–4 |
 | FR-15 Settings | Added validated configuration, readiness and sync freshness. Removed privileged legacy routes. | Admin diagnostics, rate-limited resync, bindings, service policies, retention and notifications with audited updates. | 2–5, 8 |
-| FR-16 Health | No trusted deployment verifier exists. | P0 requires version and health evidence for activation. Add optional allowlisted provider polling and dashboard links in P1. | 4–6, 8 |
+| FR-16 Health | The Cloudflare probe checks the Worker version, release ID and every configured service after a run. | P0 requires version and health evidence for activation. Add optional allowlisted provider polling and dashboard links in P1. | 4–6, 8 |
 | FR-17 Notifications | No delivery module. | Persist deduplicated deliveries with retry, severity and destination rules. Keep outcomes independent of notifications. | 8 |
 | FR-18 Compare | GitHub links already exist. | Compare commits, artifacts and config while showing divergent history, inaccessible and truncated data. | 8 |
-| FR-19 Analytics | Per-repository observability samples up to 100 runs. | Compute documented denominators and percentiles from complete scoped records. Separate skipped and cancelled runs. | 8 |
+| FR-19 Analytics | Overview aggregates recorded attempts for the requested interval. Repository observability samples up to 100 runs. | Compute documented denominators and percentiles from complete scoped records. Separate skipped and cancelled runs. | 8 |
 | FR-20 Approvals | The new feed displays waiting status. | Show actual protected-environment review state in P0. Add optional freezes and extra approvals via shared workflows in P1. | 3–5, 8 |
 
 ## Build sequence and exit checks

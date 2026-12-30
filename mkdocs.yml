@@ -41,6 +41,7 @@ markdown_extensions:
 nav:
   - Home: index.md
   - GitHub Actions and migration rollback: actions.md
+  - Cloudflare staging: cloudflare.md
   - Architecture: architecture.md
   - Design decisions: decisions.md
   - Requirements and phases: roadmap.md

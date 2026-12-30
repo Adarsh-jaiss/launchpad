@@ -1,6 +1,6 @@
 # Application architecture
 
-One Go process hosts the HTTP server and two workers. A dedicated PostgreSQL database binds to one workspace. The configured integration determines the workers and credentials. GitHub Actions runs all jobs. Launchpad never receives the target database URL or cloud credentials.
+One Go process hosts the HTTP server and two workers. A dedicated PostgreSQL database binds to one workspace. The configured integration determines the workers and credentials. GitHub Actions runs all jobs. The migration database URL stays in GitHub. During Cloudflare setup Launchpad receives a token, checks the account and encrypts it for the GitHub environment.
 
 ## OAuth workspace
 
@@ -93,11 +93,12 @@ The serial reconciler starts immediately, then waits 15 minutes between passes o
 | Surface | Methods and paths |
 |---|---|
 | Public | GET /, /login, /auth/github, /auth/github/callback, /static/*, /healthz, /readyz. App-only POST /api/v1/webhooks/github requires a signature. POST /auth/logout requires same origin and uses the signed session cookie. |
-| Session | GET /api/v1/me, /api/v1/repositories, /api/v1/repositories/{id}, /pipelines, /api/v1/pipelines, /api/v1/events, /dashboard, /repos, /repos/search, /sidebar/repos. |
+| Session | GET /api/v1/me, /api/v1/repositories, /api/v1/repositories/{id}, /pipelines, /api/v1/pipelines, /api/v1/events, /dashboard, /activity, /repos, /repos/search, /sidebar/repos. |
 | Repository | GET /repos/{owner}/{name} with optional suffix /runs, /runs/{runID}/jobs, /jobs/{jobID}/log, /observability or /observability/history. POST and DELETE /track under the repository manage OAuth connections or installation bookmarks. |
 | Admin | POST /api/v1/admin/users/{id}/revoke-sessions with a numeric GitHub ID and matching Origin. |
 | OAuth actions | GET `/repos/{owner}/{name}/actions`, POST `/api/v1/repos/{owner}/{name}/actions/{workflow}` and its `/policy` subpath, GET `/api/v1/repos/{owner}/{name}/requests/{request}`. |
-| Disabled | Environment CRUD, export, variables, secrets, advanced steps, refs and generic dispatch. No cloud deployment, application release rollback or reporting endpoint is registered. |
+| Cloudflare staging | OAuth GET `/deployments` and `/deployments/kit.zip`, POST `/repos/{owner}/{name}/cloudflare`. Deploy, restore and revoke use the existing action and policy paths. |
+| Disabled | Generic environment, variable and secret editing, export, advanced steps, refs, arbitrary dispatch and deployment report ingestion. |
 
 `GET /api/v1/repositories` and `GET /repos` accept `q`, `visibility` (public, internal or private), `sort` (name or pushed) and `cursor`. Results include up to 30 authorized repositories. Use the last ID returned in `next_cursor` with unchanged filters. Restart the list if its cursor is no longer visible. Repository details use a numeric GitHub ID.
 
@@ -107,4 +108,6 @@ SSE checks the latest change time among authorized repositories every two second
 
 ## Deployment boundary
 
-See [the workflow contract](workflow-contract.md) for planned entities and transitions. Services, verified releases, deployment requests and runtime health are absent from the current schema. The [roadmap](roadmap.md) lists the associated gates and the [decision record](decisions.md) explains the tradeoffs.
+Migration 006 stores service configuration on each Cloudflare policy and records the observed release ID, Worker version and observation time in `cloudflare_releases`. Staging changes share a repository-wide exclusion index, including unresolved requests. The most recent successful observation supplies the expected current release.
+
+GitHub Actions builds containers and runs Wrangler. The Worker forwards requests by path to a Durable Object per service and release. A public probe reports the release ID, Worker version and health checks. Both the runner and the control service query it. See [Cloudflare staging](cloudflare.md) for the trust boundary and [the workflow contract](workflow-contract.md) for the planned production evidence. The [roadmap](roadmap.md) lists the associated gates and the [decision record](decisions.md) explains the tradeoffs.

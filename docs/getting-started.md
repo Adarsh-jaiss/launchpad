@@ -4,6 +4,10 @@ Use Go 1.25+, PostgreSQL 16+ and the standalone Tailwind v4 executable at `./tai
 
 ## Local preview
 
+With Docker Compose, use `make demo` to serve a standalone sample at [localhost](http://localhost:8080). Stop the demo with `docker compose -f compose.preview.yml down`. To export the same sample locally, run `make ui` and open `bin/launchpad.html`.
+
+For the Go preview server run the following commands.
+
 ```sh
 git clone https://github.com/adarsh-jaiss/launchpad.git
 cd launchpad

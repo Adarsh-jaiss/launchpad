@@ -1,6 +1,12 @@
 # Launchpad
 
-Connect GitHub repositories with OAuth, monitor Actions runs and logs, approve CI workflows, dispatch jobs, rerun failures and cancel active runs. A dedicated staging migration workflow supports a read-only plan and separately confirmed database rollback. GitHub Actions executes the work. Cloudflare, AWS and verified application deployment are deferred.
+Connect GitHub repositories with OAuth, monitor Actions runs and logs, approve CI workflows, dispatch jobs, rerun failures and cancel active runs. A dedicated staging migration workflow supports a read-only plan and separately confirmed database rollback. GitHub Actions executes the work. The [Cloudflare staging integration](docs/cloudflare.md) deploys Docker services behind a Worker, with optional KV caching, R2 assets and version restore. Live deployment and recovery testing remain open.
+
+## Try the UI
+
+Run `make demo` with Docker Compose and open [localhost](http://localhost:8080). The single preview container uses sample data and simulated actions. Under **Deployments**, choose `acme-corp/frontend` to explore release history. Stop it with `docker compose -f compose.preview.yml down` before starting the live stack.
+
+With Go and Tailwind installed, `make ui` also creates a standalone `bin/launchpad.html` and `bin/cloudflare-kit.zip`.
 
 ## Connect your first repository
 

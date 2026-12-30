@@ -1,6 +1,8 @@
 # Launchpad
 
-Manage GitHub Actions across connected personal and organization repositories. Start with an OAuth App, review CI workflows, monitor jobs, retry failures or run a separately approved staging migration rollback. Cloud deployment integrations are deferred.
+Manage GitHub Actions across connected personal and organization repositories. Start with an OAuth App, review CI workflows, monitor jobs, retry failures or run a separately approved staging migration rollback. The optional Cloudflare staging integration routes container services through a Worker.
+
+- [Deploy and restore on Cloudflare](cloudflare.md)
 
 - [Manage GitHub Actions and staging database rollback](actions.md)
 - [Run the sample UI or connect a test installation](getting-started.md)
