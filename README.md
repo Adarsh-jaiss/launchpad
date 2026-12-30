@@ -84,7 +84,9 @@ Restoring a Worker leaves PostgreSQL, KV, and R2 unchanged. Keep production work
 
 ## Optional Cloudflare connection
 
-Choose **Integrations → Enable Cloudflare** to verify your account ID with a token that can read the Workers subdomain. Launchpad discards this verification token. Setting up a repository requires a separate deployment token, stored as a GitHub environment secret. **Turn off Cloudflare** removes your access to the integration without deleting shared projects or interrupting GitHub monitoring.
+Choose **Integrations → Enable Cloudflare** to verify your account ID. Launchpad discards the verification token. In **Deployments**, choose a connected repository, authorize workflow updates, then enter your deployment token, Docker services, routes, optional KV and R2 settings and per-service environment variables.
+
+**Commit and deploy** adds the reviewed workflow and scripts directly to the repository’s protected default branch and queues its first staging deployment. Existing branch rules and approvals apply. Admins can add, replace and remove [GitHub environment secrets](docs/cloudflare.md#runtime-settings-and-storage) here. Values stay hidden and edits apply on the next deployment. **Turn off Cloudflare** disables your integration while GitHub monitoring continues.
 
 ### Host Launchpad on Cloudflare
 

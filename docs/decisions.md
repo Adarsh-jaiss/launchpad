@@ -125,3 +125,15 @@ Use the durable request history to distinguish a successful plan, an attempted d
 ## 31. Verify placement independently from routing
 
 The Sixteen Labs database is in Singapore. Request nearby Worker and Durable Object placement on each new host release and verify the actual country from the container environment. Treat missing placement evidence as unverified. Do not replace a running release solely because of a probe failure. Connected projects keep their own default routing. See [placement checks](cloudflare.md#check-container-placement).
+
+## 32. Ask for workflow permission at installation
+
+Limit the [GitHub workflow grant](https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/scopes-for-oauth-apps) request to an explicit administrator action after Cloudflare opt-in. Ordinary monitoring continues with the existing scope. Bind the return from GitHub to the actor and connected repository, then check the destination again at publication. GitHub scopes can cover many repositories, so the local checks remain necessary.
+
+## 33. Publish one reviewed commit on the current default branch
+
+Derive the [commit target](https://docs.github.com/en/graphql/reference/git) from the repository and require the exact head seen by the administrator. Add only missing files from the embedded kit. Reuse identical paths and stop on conflicts or incomplete trees. This supports direct installation where permitted and a reviewed merge where required. Keep branch protections and existing environment reviews intact. Separate GitHub calls and PostgreSQL writes can fail independently. Enable dispatch only after checking the resulting commit, environment and uploaded secret names. A failed setup can leave changes on GitHub.
+
+## 34. Manage one GitHub secret per service variable
+
+Use [GitHub environment secrets](https://docs.github.com/en/rest/actions/secrets) as the source of runtime values. Separate keys allow independent replacement and removal without a plaintext copy of other values. Namespace keys by policy and service to avoid accidental inheritance on reconnect. A bounded list of 32 lookups keeps unrelated secrets out of the publishing step. Use per-value Worker bindings to stay within the [per-variable size limit](https://developers.cloudflare.com/workers/platform/limits/). The editor shows only service assignments and names. Deployment token rotation rechecks the account. An earlier Worker version can still have earlier values, so revoke retired credentials at their issuer.

@@ -14,13 +14,19 @@ Cloudflare starts off for each GitHub OAuth user, including existing users after
 
 ## Deploy a connected repository
 
-1. [Sign in with GitHub OAuth](getting-started.md) and connect a test repository. Use a Launchpad admin account with GitHub repository admin access.
-2. Open **Deployments**, select the repository and download the workflow kit. Extract it at the repository root. Review and commit `.github/workflows/launchpad-cloudflare.yml` and `cloudflare/{deploy,worker,proxy}.mjs`. Preserve exact contents, including line endings. Review Dockerfiles, dependencies and build contexts for secrets.
-3. Protect the default branch. Create the GitHub environment `launchpad-cloudflare` with **Protected branches only**. Require trusted reviewers and restrict who can modify workflows or approve a deployment. Other protected branches and workflows using the same environment may be able to access its secrets. Use separate staging credentials.
-4. Check the linked account ID and enter a repository deployment token and project name over HTTPS or loopback. Restrict the token to this account. It must read the Workers subdomain, deploy Workers and container images and manage enabled KV namespaces and R2 buckets. Connection tests the subdomain lookup. The first deployment exercises write permissions.
-5. Configure the root route and up to five more services. Each directory is an independent build context containing a Dockerfile. Each service must listen on its configured port and return a 2xx response to an unauthenticated GET at its health path. Use an external database for durable state.
-6. Review the token replacement notice and choose **Verify and connect**. Launchpad encrypts the token with the GitHub environment public key and replaces `LAUNCHPAD_CF_TOKEN`. The server processes the plaintext during setup. Exclude request bodies from proxy logs. Launchpad retains the project configuration in PostgreSQL.
-7. A production operator or admin with repository write access can enter a reason and deploy the displayed default branch revision. Approve the GitHub environment request and follow the run from **Release history**.
+1. [Sign in with GitHub OAuth](getting-started.md) as a Launchpad admin with admin and push access to your connected repository. Protect its default branch. Review the Dockerfiles, build contexts and any existing workflows triggered by a push. Use staging credentials and trusted runners.
+2. In **Deployments**, select the repository and choose **Authorize workflow updates** if prompted. GitHub asks for the [`workflow` scope](https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/scopes-for-oauth-apps). This permission extends beyond the selected repository. The review screen shows where Launchpad will write.
+3. Check the account ID. Enter a project name and a separate deployment token over HTTPS or loopback. Restrict it to this account. It must read the Workers subdomain, deploy Workers and container images and manage the optional KV and R2 resources you choose. Verification checks the subdomain. Only the deployment exercises write access.
+4. Configure a root service and up to five additional services. Each directory needs a committed Dockerfile. Each service must listen on its configured port and return a 2xx response to an unauthenticated GET at its health path. Use an external database for durable state. Enable KV or R2 if needed.
+5. Choose **Add variable**, select a service and enter its environment variable name and value. Repeat for each runtime setting. Keep your own secure copy for recovery.
+6. Review the **repository, default branch and commit**. Use **Download files to review** to inspect the exact files. Confirm the changes and choose **Commit and deploy**. Launchpad adds missing files in a single commit to the displayed branch, which may be named `main`, `release` or something else. It reuses identical files. It stops if a file differs, branch rules reject the push or the reviewed head has changed.
+7. Launchpad checks or creates the `launchpad-cloudflare` GitHub environment with **Protected branches only**, replaces `LAUNCHPAD_CF_TOKEN`, saves the variables and queues a deployment of the verified revision. Follow **Release history** and complete any required approvals in GitHub. For later deployments, a production operator or admin with repository write access supplies a reason and chooses **Deploy**.
+
+The commit contains only `.github/workflows/launchpad-cloudflare.yml`, `cloudflare/deploy.mjs`, `cloudflare/worker.mjs` and `cloudflare/proxy.mjs` when all four are missing. If a pull request is required, merge the downloaded files through your normal review process, preserve their exact contents and retry setup at the new head. Launchpad never force pushes or changes branch protections.
+
+If you require reviewers for the first run, configure the [GitHub environment](https://docs.github.com/en/rest/deployments/environments) before choosing **Commit and deploy**. Launchpad keeps existing reviewers and rejects incompatible branch policies. All protected branches and other workflows targeting the environment may be able to use its secrets. Restrict who can modify those branches, workflows and environment settings.
+
+**Interrupted setup** can leave the commit, environment or a subset of secrets in GitHub. Check the default branch, environment and **Release history** before retrying. If GitHub is still indexing the workflow, wait for it to appear under Actions and refresh. If the project is already connected, check for an existing request before starting another deployment. Disconnect an incomplete project before trying setup again.
 
 | Directory | Route | Port | Health | Forwarding example |
 |---|---|---|---|---|
@@ -31,18 +37,24 @@ The Worker matches the longest complete route segment and removes its prefix. Ap
 
 ### Runtime settings and storage
 
-Add an optional `LAUNCHPAD_RUNTIME` secret directly to the GitHub environment. Its JSON keys are zero-based service positions in the form. Values are string maps. The deployment uploads a Worker secret and passes each container its own values plus `PORT` and `LAUNCHPAD_RELEASE`. Keep the service order stable and review secret assignments when reconnecting.
+In **Deployments → Environment variables**, a Launchpad admin with repository admin and push permissions and a matching Cloudflare account can add variables, replace values and remove variables. Choose **Manage** beside an existing name. Changes take effect on the next deployment. Wait for pending runs to finish before rotating credentials. Restarting a container on an old release or restoring that release can bring back its previous configuration. Revoke compromised credentials with their issuer.
 
-```json
-{"0":{"PUBLIC_API_PATH":"/api"},"1":{"APP_ENV":"staging"}}
-```
+To rotate the project token, choose **Connection settings → Replace deployment token**. Launchpad checks the linked account and workers.dev subdomain before replacing the deployment secret. Verify the next run and revoke the superseded token in Cloudflare. Edits are blocked while Launchpad sees a pending or unresolved deployment or restore.
+
+- Use up to 32 variables per project, each with 1–5,000 bytes. Names start with an uppercase letter and may contain uppercase letters, digits and underscores up to 64 characters. `PORT`, `LAUNCHPAD_*` and `CLOUDFLARE_*` are reserved. You can use the same name on different services. For example, give the web service `PUBLIC_API_PATH` and the API service `DATABASE_URL`.
+- The server briefly processes values in memory. Disable request body logging and tracing on this route. Launchpad encrypts each value for [GitHub Actions environment secrets](https://docs.github.com/en/rest/actions/secrets). Only service assignments and names appear in the editor. Values cannot be recovered through Launchpad. Authorized GitHub administrators retain GitHub's native controls.
+- The publishing step supplies each runtime variable as a [Worker secret](https://developers.cloudflare.com/workers/platform/limits/). Each container receives its assigned variables plus `PORT` and `LAUNCHPAD_RELEASE`. Keep secrets out of variable names, Dockerfiles, build arguments, public assets and deployment reasons.
+
+### Storage options
 
 - **Workers KV** caches eligible anonymous GETs under `/static/` and R2-backed `/assets/` per release. Responses must be public, have a supported media type, an explicit max-age of at least 60 seconds and a known size up to 1 MiB. TTL is capped at 300 seconds. Cookies, authorization, query strings, ranges, conditional validators, Vary and Set-Cookie bypass lookup or storage. Keep personalized data out of these paths.
 - **R2** reserves `/assets/` and uploads supported files from `launchpad-public/` under the release ID. Treat every file there as public and trusted. Keep earlier release objects while those versions remain restore targets. The Worker exposes reads only.
 
-## Check a deployed version
+## Upgrade an older connection
 
-For a previously connected repository, use **Connection settings → Download current workflow kit**. Review the changes and update the workflow and all three scripts on the protected branch before the next operation. The script requires the expected Worker version for restores and reports the last failed probe. An older kit fails the exact-content check.
+The old `LAUNCHPAD_RUNTIME` JSON secret is no longer read by the connected repository workflow. Finish or reconcile pending runs, record the last verified release and retrieve the original values from your own vault. Choose **Connection settings → Download current workflow kit**. Review and merge all four files on the protected default branch. Disconnect the old project and run setup again with the same project name, service routes and the individual values. Each connection has its own approval and release history. Previous restore targets stay with the old connection. Verify the new release before retiring any old secrets. Disconnecting alone leaves GitHub secrets and provider resources in place.
+
+## Check a deployed version
 
 **Last verified release** shows the recorded release ID, original source SHA, Worker version and observation time. Use **Check now** to compare a fresh probe with these recorded values. Every service check must pass and both the release ID and Worker version must match. The check never rewrites history. After a failure, inspect the Worker before continuing. A later deployment or configuration change can invalidate an earlier check.
 

@@ -1,6 +1,6 @@
 # Application architecture
 
-One Go process hosts the HTTP server and two workers. A dedicated PostgreSQL database binds to one workspace. The configured integration determines the workers and credentials. GitHub Actions runs all jobs. The migration database URL stays in GitHub. During Cloudflare setup Launchpad receives a token, checks the account and encrypts it for the GitHub environment.
+One Go process hosts the HTTP server and two workers. A dedicated PostgreSQL database binds to one workspace. The configured integration determines the workers and credentials. GitHub Actions runs all jobs. The migration database URL stays in GitHub. During Cloudflare setup Launchpad checks the account and encrypts the deployment token and runtime values for a GitHub environment.
 
 ## OAuth workspace
 
@@ -110,7 +110,7 @@ The serial reconciler starts immediately, then waits 15 minutes between passes o
 | Integrations | GET `/integrations` shows status. POST `/integrations/cloudflare` verifies or disables the current user’s connection. |
 | OAuth actions | GET `/repos/{owner}/{name}/actions`, POST `/api/v1/repos/{owner}/{name}/actions/{workflow}` and its `/policy` subpath, GET `/api/v1/repos/{owner}/{name}/requests/{request}`. |
 | OAuth services | GET `/services`, `/services/new`, `/services/{id}` and POST `/repos/{owner}/{name}/services` for admin registration, edits, archive and reactivation. |
-| Cloudflare staging | Requires an enabled integration. OAuth GET `/deployments` and `/deployments/kit.zip`, POST `/repos/{owner}/{name}/cloudflare` and its `/check` subpath. Deploy, restore and revoke use the existing action and policy paths. |
+| Cloudflare staging | Requires an enabled integration. OAuth GET `/deployments` and `/deployments/kit.zip`, POST `/repos/{owner}/{name}/cloudflare` installs the kit and returns 202 with a request location. POST subpaths `/authorize`, `/secrets` and `/check` initiate workflow consent, edit secrets and probe a release. Deploy, restore and revoke use the existing action and policy paths. |
 | Disabled | Generic environment, variable and secret editing, export, advanced steps, refs, arbitrary dispatch and deployment report ingestion. |
 
 `GET /api/v1/repositories` and `GET /repos` accept `q`, `visibility` (public, internal or private), `sort` (name or pushed) and `cursor`. Results include up to 30 authorized repositories. Use the last ID returned in `next_cursor` with unchanged filters. Restart the list if its cursor is no longer visible. Repository details use a numeric GitHub ID.
@@ -122,6 +122,19 @@ SSE checks the latest change time among authorized repositories every two second
 ## Deployment boundary
 
 Migration 006 stores service configuration on each Cloudflare policy and records the observed release ID, Worker version and observation time in `cloudflare_releases`. Staging changes share a repository-wide exclusion index, including unresolved requests. The most recent successful observation supplies the expected current release.
+
+### Installing the workflow
+
+1. The GitHub OAuth sign-in asks for `repo`. An admin authorizes the additional `workflow` scope from the selected repository. A signed and encrypted, five-minute OAuth state binds the PKCE verifier, user ID and repository ID. The callback checks the GitHub identity, both scopes, existing session and connection before updating the encrypted token.
+2. The form carries the protected default branch and reviewed SHA. The server checks the immutable repository ID, permissions, current tip, Dockerfiles and file paths. A [GitHub commit mutation](https://docs.github.com/en/graphql/reference/commits) submits only missing embedded files with `expectedHeadOid`. GitHub enforces the branch rules. Existing identical files allow a retry with no extra commit.
+3. The server checks or creates the protected environment, waits briefly for workflow indexing and verifies the workflow and scripts at the resulting SHA. A new policy starts with `cloud_ready=false`. Launchpad seals each secret with the environment public key and uploads at most three at a time. The returned list must contain the deployment token and the expected variable names. Failed uploads stop setup and trigger an attempt to revoke the pending policy.
+4. A ready policy enables the usual durable deployment request. The sender rechecks authorization, the protected head, workflow, scripts and environment. The workflow checks the resolved GitHub SHA before building. See [setup recovery](cloudflare.md#deploy-a-connected-repository) for partial failures across GitHub and PostgreSQL.
+
+### Runtime secret flow
+
+PostgreSQL stores project configuration and approval metadata. User-supplied service values never enter that configuration, the audit log, the workflow file or dispatch inputs. The editor lists names from GitHub for the active policy. Each name has the form `LAUNCHPAD_ENV_<policy without hyphens>_<service index>_<key>`. A new connection has a new prefix. The account token uses a separate fixed key, `LAUNCHPAD_CF_TOKEN`.
+
+The dispatch includes up to 32 nonsecret key suffixes. The publishing step resolves them with explicit [Actions secret lookups](https://docs.github.com/en/actions/reference/workflows-and-actions/contexts). The deployment process removes the value slots from its child environment and writes a private temporary secrets file outside the checkout. Wrangler receives a separate secret binding per value. The routing map identifies which bindings each service receives. Restore selects an earlier Worker version and supplies no new service variables. Hosting Launchpad itself uses a separate entry point.
 
 GitHub Actions builds containers and runs Wrangler. The Worker forwards requests by path to a Durable Object per service and release. A public probe reports the release ID, Worker version and health checks. Both the runner and the control service query it. See [Cloudflare staging](cloudflare.md) for the trust boundary and [the workflow contract](workflow-contract.md) for the planned production evidence. The [roadmap](roadmap.md) lists the associated gates and the [decision record](decisions.md) explains the tradeoffs.
 

@@ -36,7 +36,7 @@ Open **Rollbacks** to check the latest 100 staging requests in scope. Select a r
 
 ## Troubleshoot GitHub sign-in
 
-GitHub's OAuth consent screen requests the `repo` scope. **Connect** selects which repositories Launchpad monitors after sign-in. It cannot narrow the OAuth token. To select repositories at installation time, use the [GitHub App installation option](https://docs.github.com/en/apps/using-github-apps/installing-a-github-app-from-a-third-party) in the read-only mode below.
+Normal GitHub sign-in requests the `repo` scope. A separate **Authorize workflow updates** prompt requests [`workflow`](https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/scopes-for-oauth-apps) only when an admin begins [Cloudflare workflow installation](cloudflare.md#deploy-a-connected-repository). **Connect** selects which repositories Launchpad monitors after sign-in. It cannot narrow the OAuth token. To select repositories at installation time, use the [GitHub App installation option](https://docs.github.com/en/apps/using-github-apps/installing-a-github-app-from-a-third-party) in the read-only mode below.
 
 If GitHub disables **Authorize**, check the account and any restriction shown on GitHub. Launchpad cannot enable GitHub's button. For an expired or missing state cookie, close older sign-in tabs, open `/login` and start a fresh attempt. Finish within five minutes in the same browser profile with first-party cookies enabled. Refreshing a callback URL cannot recover the original cookie. Check that the login hostname and scheme match `BASE_URL` and the registered callback exactly.
 

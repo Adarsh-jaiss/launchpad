@@ -8,7 +8,7 @@ The [product requirements](https://github.com/adarsh-jaiss/launchpad/blob/main/P
 | 2. Authentication, GitHub and database | OAuth App and App installation paths implemented. Live consent, grants and database testing remain open. |
 | 3. Pipeline monitoring | Multi-repository selection, connected feeds, jobs, logs and attempt history implemented. Live refresh and load verification remain open. |
 | 4. Service and release registry | Service registration, GitHub environment histories, workflow filters, Cloudflare staging routes and observed release history implemented. Artifact provenance and the general registry remain open. |
-| 5. Controlled execution | OAuth dispatch, rerun, retry failed jobs, cancel, audit and verification implemented. Real repository testing remains open. |
+| 5. Controlled execution | OAuth dispatch, rerun, retry failed jobs, cancel, audit and verification implemented. Cloudflare setup publishes to the reviewed default branch, manages environment secrets and queues staging. Real repository testing remains open. |
 | 6. Rollback | Staging plan, confirmed apply and cross-repository rollback history implemented. Cloudflare staging restore checks the release, version and service health. Both paths need live rehearsal. |
 | 7. Production readiness | Pending evidence, recovery testing and permissions review |
 | 8. P1 enhancements | Planned |
