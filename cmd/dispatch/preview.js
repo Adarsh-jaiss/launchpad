@@ -3,15 +3,18 @@ const preview = document.getElementById("preview");
 function renderPreview() {
     const path = location.hash.slice(1) || "/dashboard";
     preview.innerHTML = pages[path] || pages[path.split("?")[0]] || pages["/dashboard"];
+    for (let depth=0; depth<2; depth++) {
+        for (const section of preview.querySelectorAll("div[hx-get]:not([data-loaded])")) {
+            section.dataset.loaded = "true";
+            const fragment = pages[section.getAttribute("hx-get")];
+            if (fragment) section.innerHTML = fragment;
+        }
+    }
     for (const a of preview.querySelectorAll("a[href^='/']")) {
         const url = a.getAttribute("href");
         if (pages[url]) a.setAttribute("href", "#" + url);
         else if (url.includes("kit.zip")) a.setAttribute("href", "cloudflare-kit.zip");
         else if (url.includes("download=")) a.remove();
-    }
-    for (const section of preview.querySelectorAll("div[hx-get]")) {
-        const fragment = pages[section.getAttribute("hx-get")];
-        if (fragment) section.innerHTML = fragment;
     }
     for (const e of preview.querySelectorAll("[onchange]")) {
         e.removeAttribute("onchange");

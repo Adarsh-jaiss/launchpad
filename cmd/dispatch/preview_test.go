@@ -7,6 +7,7 @@ import (
 	"html"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
@@ -53,11 +54,19 @@ func TestOfflinePreview(t *testing.T) {
 		for _, m := range links.FindAllStringSubmatch(body, -1) {
 			queue = append(queue, html.UnescapeString(m[1]))
 		}
-		if len(pages) > 175 {
+		if len(pages) > 250 {
 			t.Fatal("unexpected preview link cycle")
 		}
 	}
 	if out := os.Getenv("LAUNCHPAD_PREVIEW_FILE"); out != "" {
+		zip := httptest.NewRecorder()
+		mux.ServeHTTP(zip, httptest.NewRequest("GET", "/deployments/kit.zip", nil))
+		if zip.Code != 200 || !strings.HasPrefix(zip.Body.String(), "PK") {
+			t.Fatal("missing workflow kit")
+		}
+		if err := os.WriteFile(filepath.Join(filepath.Dir(out), "cloudflare-kit.zip"), zip.Body.Bytes(), 0644); err != nil {
+			t.Fatal(err)
+		}
 		bundle, _ := json.Marshal(pages)
 		script, err := os.ReadFile("preview.js")
 		if err != nil {

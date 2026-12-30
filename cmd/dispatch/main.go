@@ -230,6 +230,7 @@ func previewRouter() http.Handler {
 	protect("GET /repos", preview.ReposPage)
 	protect("GET /repos/search", preview.ReposPage)
 	protect("GET /repos/{owner}/{name}", preview.RepoDetail)
+	protect("GET /repos/{owner}/{name}/actions", preview.Actions)
 	protect("POST /repos/{owner}/{name}/track", preview.TrackRepo)
 	protect("DELETE /repos/{owner}/{name}/track", preview.UntrackRepo)
 	protect("GET /sidebar/repos", preview.SidebarRepos)
@@ -249,7 +250,11 @@ func serve(ctx context.Context, addr string, handler http.Handler) error {
 		Addr: addr, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second,
 		WriteTimeout: 35 * time.Second, IdleTimeout: 60 * time.Second,
 		Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			w.Header().Set("Cache-Control", "no-store")
+			if r.Method == "GET" && strings.HasPrefix(r.URL.Path, "/static/") {
+				w.Header().Set("Cache-Control", "public, max-age=120")
+			} else {
+				w.Header().Set("Cache-Control", "no-store")
+			}
 			w.Header().Set("X-Content-Type-Options", "nosniff")
 			w.Header().Set("X-Frame-Options", "DENY")
 			w.Header().Set("Referrer-Policy", "same-origin")

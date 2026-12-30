@@ -37,6 +37,9 @@ func (h Actions) Deployments(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		data["Repo"], data["Slug"], data["Admin"] = selected, cf.Slug(selected.Name), user.Preview || user.Role == "admin" && selected.Admin && !selected.Archived
+		if user.Preview && selected.ID == 102 {
+			sampleDeployment(data, selected)
+		}
 		if !user.Preview {
 			ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
 			defer cancel()

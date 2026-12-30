@@ -62,7 +62,7 @@
     <form class="pipeline-filters space-y-5" data-cloud method="post" action="/repos/{{.Repo.Owner}}/{{.Repo.Name}}/cloudflare" autocomplete="off" {{if .User.Preview}}data-sample{{end}}>
         <section class="panel form-section space-y-4">
             <h2>2. Connect Cloudflare</h2>
-            {{if .User.Preview}}<p>Sample configuration only. No credentials are needed.</p>
+            {{if .User.Preview}}<p>Sample configuration only. Choose acme-corp/frontend to explore deployments and rollback.</p>
             {{else}}<label class="field">Account ID<input required name="account" pattern="[0-9a-f]{32}" placeholder="32-character Cloudflare account ID" autocapitalize="off"></label>
             <label class="field">Cloudflare API token<input type="password" name="token" required autocomplete="new-password" placeholder="Scoped token for staging"></label>
             <p>Launchpad verifies your account and saves the encrypted token as <code>LAUNCHPAD_CF_TOKEN</code> in this repository’s GitHub environment. An existing secret with that name will be replaced.</p>
@@ -101,7 +101,7 @@
             <div data-kv {{if and .Project.Name (not .Project.Cache)}}hidden{{end}}>{{template "icon-activity" .}}<span>Workers KV<small>Public static cache</small></span></div>
             <div data-r2 {{if and .Project.Name (not .Project.Storage)}}hidden{{end}}>{{template "icon-repos" .}}<span>R2 bucket<small>Versioned public assets</small></span></div>
         </div>
-        {{if .Active}}<a class="btn btn-outline w-full" href="https://{{.Project.Name}}.{{.Project.Subdomain}}.workers.dev" target="_blank" rel="noopener">Open staging {{template "icon-external" .}}</a>{{end}}
+        {{if and .Active (not .User.Preview)}}<a class="btn btn-outline w-full" href="https://{{.Project.Name}}.{{.Project.Subdomain}}.workers.dev" target="_blank" rel="noopener">Open staging {{template "icon-external" .}}</a>{{end}}
     </section>
     <p class="subtle mt-4">Deploying can incur Cloudflare usage charges. Database rollback is a separate action under Manage Actions.</p>
 </aside>

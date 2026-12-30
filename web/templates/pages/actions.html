@@ -14,7 +14,7 @@
 </div>
 <div class="panel divide-y divide-border-subtle">
 {{range .Workflows}}
-    {{if eq .GetState "active"}}<a href="?workflow={{.GetID}}" class="flex items-center gap-3 p-4 hover:bg-surface-hover">
+    {{if eq .GetState "active"}}<a href="/repos/{{$.Repo.Owner}}/{{$.Repo.Name}}/actions?workflow={{.GetID}}" class="flex items-center gap-3 p-4 hover:bg-surface-hover">
         {{template "icon-workflow" .}}
         <span class="flex-1 min-w-0"><strong>{{.GetName}}</strong><code class="block truncate text-xs text-text-secondary">{{.GetPath}}</code></span>
         <span class="text-text-secondary">Manage</span>{{template "icon-chevron-right" .}}
@@ -26,7 +26,7 @@
 {{else}}
 <div class="flex items-center justify-between flex-wrap gap-3">
     <h1 class="text-xl font-semibold">{{if .Definition}}{{.Definition.Name}}{{else}}Workflow {{.WorkflowID}}{{end}}</h1>
-    <a class="btn btn-outline" href="?workflow={{.WorkflowID}}">Refresh</a>
+    <a class="btn btn-outline" href="/repos/{{.Repo.Owner}}/{{.Repo.Name}}/actions?workflow={{.WorkflowID}}">Refresh</a>
 </div>
 <section class="panel">
     <div class="panel-header"><h2>Workflow access</h2>
@@ -37,7 +37,7 @@
     {{else}}
         <div class="flex flex-wrap gap-3 items-center">
             <code>{{.Definition.Branch}} · {{shortSHA .Definition.Head}}</code>
-            <a class="text-status-running" hx-boost="false" target="_blank" rel="noopener" href="https://github.com/{{.Repo.Owner}}/{{.Repo.Name}}/blob/{{.Definition.Head}}/{{.Definition.Path}}">Review {{.Definition.Path}} ↗</a>
+            {{if .User.Preview}}<code>{{.Definition.Path}}</code>{{else}}<a class="text-status-running" hx-boost="false" target="_blank" rel="noopener" href="https://github.com/{{.Repo.Owner}}/{{.Repo.Name}}/blob/{{.Definition.Head}}/{{.Definition.Path}}">Review {{.Definition.Path}} ↗</a>{{end}}
         </div>
     {{end}}
     {{if .Policy.ID}}
@@ -82,7 +82,7 @@
         </form>
         {{with .Plan}}
         <form class="pipeline-filters border-t border-border-default pt-4 space-y-3" data-action method="post" action="{{$.Endpoint}}" hx-boost="false">
-            <a class="text-status-running" target="_blank" rel="noopener" hx-boost="false" href="https://github.com/{{$.Repo.Owner}}/{{$.Repo.Name}}/actions/runs/{{.RunID}}">Review successful plan {{.RunID}} ↗</a>
+            {{if $.User.Preview}}<strong>Sample plan ready for review</strong>{{else}}<a class="text-status-running" target="_blank" rel="noopener" hx-boost="false" href="https://github.com/{{$.Repo.Owner}}/{{$.Repo.Name}}/actions/runs/{{.RunID}}">Review successful plan {{.RunID}} ↗</a>{{end}}
             <p>Type <code>ROLLBACK {{$.Repo.FullName}} staging {{.Command.Expected}} -&gt; {{.Command.Target}}</code> to confirm this change.</p>
             <input type="hidden" name="plan" value="{{.ID}}">
             <input type="hidden" name="expected" value="{{.Command.Expected}}">

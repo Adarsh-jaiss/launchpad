@@ -194,6 +194,10 @@ document.addEventListener("submit", async function (event) {
     const form = event.target;
     if (!form.matches("form[data-action]")) return;
     event.preventDefault();
+    if (form.getAttribute("action") === "/preview" || form.getAttribute("action") === "/preview/policy") {
+        showToast("Preview only · no workflow was changed or run", "info");
+        return;
+    }
     if (form.dataset.busy) return;
     const body = new URLSearchParams(new FormData(form, event.submitter));
     if (form.dataset.payload !== body.toString()) {
