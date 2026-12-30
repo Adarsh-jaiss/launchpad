@@ -32,9 +32,13 @@ async function cacheResponse(cache,key,response) {
     if (bytes.byteLength <= limit) await cache.put(key,bytes,{expirationTtl:ttl,metadata:{type}});
 }
 export async function proxy(request,env,ctx) {
-    const {services,release} = env.ROUTING;
+    const {services,release,locationHint} = env.ROUTING;
     const url = new URL(request.url);
-    const stub = i => env["SERVICE_"+i].getByName(release);
+    // The first health probe can create the release's Durable Object.
+    const stub = i => {
+        const namespace=env["SERVICE_"+i];
+        return locationHint ? namespace.get(namespace.idFromName(release),{locationHint}) : namespace.getByName(release);
+    };
     const {pathname:path} = url;
     if (path === "/.well-known/launchpad") {
         if(request.method!=="GET")return new Response(null,{status:405});

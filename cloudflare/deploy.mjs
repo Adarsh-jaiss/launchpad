@@ -34,6 +34,11 @@ export function config(p,release,dir,namespace,bucket,domain=""){
     if(domain) {
         cfg.workers_dev=false;
         cfg.routes=[{pattern:domain,custom_domain:true}];
+        // This host uses Neon in Singapore. Other projects keep their own routing.
+        if(domain==="launchpad.sixteenlabs.space") {
+            cfg.placement={region:"aws:ap-southeast-1"};
+            cfg.vars.ROUTING.locationHint="apac-se";
+        }
     }
     if(p.cache)cfg.kv_namespaces=[{binding:"CACHE",id:namespace}];
     if(p.storage)cfg.r2_buckets=[{binding:"ASSETS",bucket_name:bucket}];

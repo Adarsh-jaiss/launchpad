@@ -103,15 +103,27 @@ func baseRouter() *http.ServeMux {
 	return mux
 }
 
+func readinessHeaders(h http.Header, elapsed time.Duration) {
+	h.Set("Cache-Control", "no-store")
+	h.Set("Server-Timing", fmt.Sprintf("db;dur=%.2f", elapsed.Seconds()*1000))
+	// Only the container runtime knows the country. Request headers describe the client or edge.
+	country := strings.ToUpper(os.Getenv("CLOUDFLARE_COUNTRY_A2"))
+	if len(country) == 2 && country[0] >= 'A' && country[0] <= 'Z' && country[1] >= 'A' && country[1] <= 'Z' {
+		h.Set("X-Launchpad-Country", country)
+	}
+}
+
 func liveRouter(ctx context.Context, cfg *config.Config, db *database.DB, store monitor.Store, secret []byte) http.Handler {
 	mux := baseRouter()
 	mux.HandleFunc("GET /readyz", func(w http.ResponseWriter, r *http.Request) {
 		ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
 		defer cancel()
+		start := time.Now()
 		if err := db.Ready(ctx); err != nil {
 			http.Error(w, "not ready", 503)
 			return
 		}
+		readinessHeaders(w.Header(), time.Since(start))
 		fmt.Fprintln(w, "ok")
 	})
 	if !store.OAuth {
